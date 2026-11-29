@@ -586,10 +586,15 @@ flowchart LR
 
 ### 4.7 bff에 카드 붙이기
 
-- [ ] RED: `[BE-0001 AC-34] 목록 frontCard = 맨 앞, 수강권 없음 · 만료만 → null`, `상세 cards 전부, EXPIRED 맨 뒤`, `회원 3명 목록의 카드 조회 SQL 1번`
-- [ ] RED: `회원 목록 · 상세 조회는 읽기 전용 · REPEATABLE READ 트랜잭션 안에서 돈다`(조회 중 `TransactionSynchronizationManager.isCurrentTransactionReadOnly()` · `getCurrentTransactionIsolationLevel()` 값을 테스트가 받아 본다). 4.1 뒤 `InstructorMemberView`의 readOnly · isolation을 깨도 잡는 테스트가 없다
-- [ ] GREEN: `InstructorMemberView`가 `MembershipFacade` 목록 → id 목록으로 `EntitlementFacade.cards` 한 번 → 짝짓기. 읽기 전용 · REPEATABLE READ
-- [ ] REFACTOR: 응답 record 정리
+- [x] RED: `[BE-0001 AC-34] 목록 frontCard = 맨 앞, 수강권 없음 · 만료만 → null`, `상세 cards 전부, EXPIRED 맨 뒤`, `회원 3명 목록의 카드 조회 SQL 1번`
+- [x] RED: `회원 목록 · 상세 조회는 읽기 전용 · REPEATABLE READ 트랜잭션 안에서 돈다`. 4.1 뒤 `InstructorMemberView`의 readOnly · isolation을 깨도 잡는 테스트가 없다
+- [x] GREEN: `InstructorMemberView`가 `MembershipFacade` 목록 → id 목록으로 `EntitlementFacade.cards` 한 번 → 짝짓기. 읽기 전용 · REPEATABLE READ
+- [x] REFACTOR: 응답 record 정리
+- 정한 것: 트랜잭션 확인은 `TransactionSynchronizationManager` 대신 `org.springframework.jdbc` DEBUG 로그로 한다. 조회 중 값을 받으려면 Facade를 spy로 감싸야 하고, 그러면 테스트 컨텍스트를 새로 띄운다(`IntegrationTest`는 클래스마다 설정을 더하지 않는다). 로그로 "트랜잭션 시작(REPEATABLE_READ · readOnly) → 연결을 읽기 전용 · 격리 수준 4로 바꿈 → 회원 SQL → 카드 SQL → 커밋" 순서와, 그 사이에 트랜잭션을 멈추거나 새로 만들지 않는 것을 본다. Spring을 올리며 로그 문구가 바뀌면 이 테스트가 실패로 알려 준다
+- 정한 것: `frontCard` 판정은 bff(`InstructorMember.frontCard`)가 한다. 목록 화면만의 개념이고, `EntitlementFacade`가 "만료된 카드는 맨 뒤"를 약속하므로 맨 앞 카드가 만료인지만 보면 된다
+- 정한 것: 카드는 bff 안에서 `model/Card`(service가 Info에서 옮김)와 `dto/CardResponse`로 두 번 옮긴다. 모듈 루트 Info는 service만, dto는 controller만 쓸 수 있고 entitlement의 dto는 다른 모듈이 쓸 수 없기 때문이다. 두 응답 record가 어긋나지 않도록 "등록 응답과 같은 모양" 테스트가 둘을 직접 비교한다
+- 테스트: `MemberCardsApiTests` 10개. 전체 454개 통과. 구현 전 8개(그때 전부)가 실패했다. 트랜잭션 테스트 둘은 "회원 SQL"까지 통과하고 "카드 SQL"에서 실패했다
+- 변이 15건을 모두 잡았다. 처음 10건 뒤 리뷰가 찾은 5건(카드 조회에 REQUIRES_NEW · NOT_SUPPORTED, frontCard를 맨 뒤나 "하나라도 만료"로 판정, 응답 record에 필드 추가)은 테스트를 고치거나 더해 잡았다
 
 ### 4.8 잔여 수정 `POST /instructor/entitlements/{id}/adjust`
 
