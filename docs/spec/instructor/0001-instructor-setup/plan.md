@@ -598,10 +598,16 @@ flowchart LR
 
 ### 4.8 잔여 수정 `POST /instructor/entitlements/{id}/adjust`
 
-- [ ] RED: `[BE-0001 AC-35] used 3/10에 delta 1 → remaining 8`, `delta 0 · 없음 · 1.5 → 400`, `종료일 지난 횟수권 → ENTITLEMENT_EXPIRED`, `시작 전 횟수권 → 200`
-- [ ] RED: `[BE-0001 AC-35] 월 정액 지난 · 다음 주기 → PERIOD_NOT_CURRENT, 지금 주기 → 200 월 정액 카드`, `0 · max 밖 → REMAINING_OUT_OF_RANGE`, `다른 강사 → 404`, `여러 개면 앞의 것`
-- [ ] GREEN: prd 3.2 API 5절의 조건부 UPDATE(`used_count - $delta`, 소유자 조건) → 0행이면 다시 읽어 순서대로 답한다
-- [ ] REFACTOR: 없음이면 건너뜀
+- [x] RED: `[BE-0001 AC-35] used 3/10에 delta 1 → remaining 8`, `delta 0 · 없음 · 1.5 → 400`, `종료일 지난 횟수권 → ENTITLEMENT_EXPIRED`, `시작 전 횟수권 → 200`
+- [x] RED: `[BE-0001 AC-35] 월 정액 지난 · 다음 주기 → PERIOD_NOT_CURRENT, 지금 주기 → 200 월 정액 카드`, `0 · max 밖 → REMAINING_OUT_OF_RANGE`, `다른 강사 → 404`, `여러 개면 앞의 것`
+- [x] GREEN: prd 3.2 API 5절의 조건부 UPDATE(`used_count - $delta`, 소유자 조건) → 0행이면 다시 읽어 순서대로 답한다
+- [x] REFACTOR: 없음(응답 카드는 4.6의 `CardReader.card`를 그대로 쓴다)
+- 정한 것: UPDATE의 범위 비교는 `used_count - CAST(:delta AS bigint)`로 한다. delta가 int 끝값(-2147483648)이어도 넘치지 않아 500이 아니라 422다. int 범위 밖 정수(`10000000000`)는 등록의 정수 필드처럼 400(`delta`)이다
+- 정한 것: 0행이면 `EntitlementRepository.findOwned`로 다시 읽어 404 → ENTITLEMENT_EXPIRED → PERIOD_NOT_CURRENT → REMAINING_OUT_OF_RANGE로 답한다. window · 소유자 · 종류는 바뀌지 않는 값이라, 다시 읽는 사이에 다른 요청이 끼어들어도 앞의 셋은 정확하고 남는 경우만 범위 밖으로 답한다
+- 정한 것: 수강 종료(ENDED) 회원의 수강권도 고칠 수 있다. MEMBER_ENDED는 등록에만 쓴다
+- 테스트: `EntitlementAdjustApiTests` 33개. 전체 487개 통과. 구현 전 25개(그때 전부) 중 24개가 실패했다. 통과한 1개("다른 강사 · 없는 수강권은 404")는 주소가 없어 404였다
+- 동시성: 다른 트랜잭션이 행을 잡고 사용 횟수를 바꾼 채 기다리게 한 뒤 놓는다. 바뀐 값에 상대로 더하는지(덮어쓰지 않음), 바뀐 값으로 범위를 다시 보는지(밖이면 500이 아니라 422) 두 경우를 본다
+- 변이 24건을 모두 잡았다. 처음 15건 뒤 리뷰가 찾은 9건(까닭 판정의 경계 3, 응답 카드 인자 자리 바꿈 4, `@Transactional` 제거, UPDATE 밖 범위 검사)은 테스트를 더해 잡았다. 매 테스트 전에 번호를 1부터 다시 세서 강사 · 회원 · 수강권 · 월 정액 id가 모두 1이라 인자를 바꿔도 통과했다. 이 테스트는 시작 번호를 서로 다르게 둔다
 
 ### 4.9 doc-sync
 
