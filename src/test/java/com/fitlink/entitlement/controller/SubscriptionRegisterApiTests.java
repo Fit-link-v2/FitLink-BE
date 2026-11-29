@@ -66,7 +66,7 @@ class SubscriptionRegisterApiTests extends IntegrationTest {
 
 	@Test
 	void 응답_id는_월_정액_id이고_currentPeriod의_entitlementId는_오늘을_덮는_주기의_id다() throws Exception {
-		// 두 테이블의 id가 같은 값으로 시작하므로, 다른 회원의 월 정액을 먼저 넣어 어긋나게 한다
+		// 다른 회원의 월 정액을 먼저 넣어, 이 회원의 월 정액이 그 테이블의 첫 번호가 아니어도 맞는 id를 주는지 본다
 		new EntitlementFixtures(jdbc).subscription(given.member(instructorId, "이OO", "ACTIVE"), "WEEK", 1, "2026-11-12",
 				4);
 		ResultActions result = register(memberId, subscription("WEEK", 2, "2026-11-05", 8))
