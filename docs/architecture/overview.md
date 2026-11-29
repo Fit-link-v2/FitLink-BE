@@ -98,11 +98,18 @@ flowchart LR
     sts -. "InstructorOpenRangeExtendedEvent<br/>늘렸을 때만 · 같은 트랜잭션" .-> ol["schedule.service.OpenRangeListener"]
     ol -->|"그 강사"| gen
     cron --> clean["auth.service.SessionCleanupJob<br/>만료 세션 삭제"]
+    cron --> pjobs["entitlement.service.PeriodJobs"]
+    ready --> pjobs
+    pjobs -->|"끝나지 않은 월 정액마다<br/>새 트랜잭션"| pgen["PeriodGeneration<br/>주기 생성 SQL"]
+    sts -. "같은 이벤트" .-> pol["entitlement.service.PeriodOpenRangeListener"]
+    pol -->|"그 강사의 끝나지 않은<br/>월 정액마다 savepoint"| pgen
 ```
 
 - 작업은 앱 안의 Spring `@Scheduled`로 돈다. 서버가 1대라([BE-ADR-0015](../decisions/0015-hosting-lightsail.md)) 중복 실행 잠금은 두지 않는다. 회차 생성은 `ON CONFLICT DO NOTHING` · 같은 시각 검사로 두 번 돌아도 결과가 같다([시간표 데이터 모델](../spec/schedule/data-model.md))
 - `@EnableScheduling`은 `FitlinkApplication` 안의 설정에 있고 `fitlink.scheduling.enabled=false`로 끈다. 통합 테스트는 끄고 작업 메서드를 직접 부른다. 앱 시작 생성은 이 설정과 상관없이 돈다
 - 작업이 실패하면 error 로그만 남긴다. 회차 생성은 매번 범위 전체를 다시 보므로 다음 실행이 채운다
+- 월 정액 주기 생성은 월 정액마다 따로 되돌린다. 자정 · 앱 시작은 건마다 새 트랜잭션, 오픈 범위 변경은 그 요청의 트랜잭션 안에서 건마다 savepoint다. 한 건이 실패해도 다른 월 정액 · 오픈 범위 변경 · 회차는 저장되고, 실패한 건은 다음 자정이 채운다([수강권 쓰기 경로](../spec/entitlement/write-paths.md) 2)
+- 같은 이벤트를 받는 두 리스너는 실패를 다르게 다룬다. 회차 생성이 실패하면 예외가 올라가 오픈 범위 변경도 되돌아가고, 주기 생성의 건별 실패는 되돌리지 않는다. 회차 작업과 주기 작업은 서로 다른 테이블에 쓰므로 순서를 맞추지 않는다
 
 ### 인증 흐름
 

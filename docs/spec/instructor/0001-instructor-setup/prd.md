@@ -730,7 +730,7 @@ ON CONFLICT DO NOTHING;                                                         
 - 매일 배치는 Spring `@Scheduled(cron = "0 0 0 * * *", zone = "Asia/Seoul")`로 앱 안에서 돈다. 회원 화면도 같은 `[오늘, 오늘 + N일)`을 쓰므로, 자정보다 늦게 돌면 그 사이 범위 끝 하루가 빈 날로 보인다
 - 서버가 1대([BE-ADR-0015](../../../decisions/0015-hosting-lightsail.md))라 중복 실행을 막는 잠금은 두지 않는다. 두 번 돌아도 결과가 같다(AC 2.2.2)
 - 배치는 매번 오픈 범위 전체를 다시 본다. 빠진 날을 따로 기억하지 않아도 하루 실패한 뒤 다음 실행이 채운다
-- 자정 · 앱 시작 때 월 정액 주기 생성([수강권 쓰기 경로](../../entitlement/write-paths.md) 2)도 돈다. `entitlement`의 자기 작업이고, 슬롯 작업과 같은 방법(1분 뒤 시각의 날짜)으로 오늘을 구해 같은 날짜를 쓴다. 서로 다른 테이블에 쓰므로 순서는 맞추지 않는다. 슬롯만 생기고 수강권 주기가 없으면 새로 열린 날짜를 예약할 때 NO_REMAINING이 된다
+- 자정 · 앱 시작 때 월 정액 주기 생성([수강권 쓰기 경로](../../entitlement/write-paths.md) 2)도 돈다. `entitlement`의 자기 작업이고, 슬롯 작업과 같은 방법으로 오늘을 각자 구한다(자정은 1분 뒤 시각의 날짜, 앱 시작은 그 시각의 날짜). 서로 다른 테이블에 쓰므로 순서는 맞추지 않는다. 슬롯만 생기고 수강권 주기가 없으면 새로 열린 날짜를 예약할 때 NO_REMAINING이 된다
 - **모듈 방향.** `setting`은 `instructor` 모듈, 슬롯 생성은 `schedule` 모듈이다. `instructor`가 `schedule`을 부르면 의존 방향(`schedule → instructor`)이 뒤집혀 순환이 된다. 그래서 오픈 범위를 늘리는 `instructor`의 서비스는 `setting`을 UPDATE한 뒤 이벤트(`InstructorOpenRangeExtendedEvent(instructorId, today, now)`)만 발행하고, `schedule`이 그 이벤트를 받아 슬롯을 만든다. 같은 트랜잭션에서 즉시 채워야 하므로(AC 2.4.2) 동기 `@EventListener`로 받는다. 슬롯 생성이 실패하면 오픈 범위 변경도 롤백된다
 - 월 정액 주기도 같은 이벤트를 `entitlement`가 받아 그 강사의 회원들에 대해 같은 트랜잭션에서 만든다([수강권 쓰기 경로](../../entitlement/write-paths.md) 2). 슬롯만 늘고 주기가 없으면 다음 자정까지 늘어난 날짜의 수업이 보이는데 예약하면 NO_REMAINING이다. 두 리스너가 요청과 같은 `$today` · `$now`를 쓰도록 이벤트에 둘 다 싣는다. 리스너가 `Clock`을 다시 읽지 않는다. 두 리스너는 서로 다른 테이블에 쓰므로 순서는 상관없다. 주기 생성은 월 정액마다 savepoint(트랜잭션 안에서 그 지점까지만 되돌리는 표시)를 두어, 한 건이 실패해도 오픈 범위 변경은 커밋된다
 
@@ -868,7 +868,7 @@ ALTER TABLE entitlement ADD CONSTRAINT entitlement_kind_no_overlap
 | PRD · AC | 요구 | 물리 제약 |
 |---|---|---|
 | (제품 형태) | 강사끼리 데이터가 섞이지 않음 | `member.instructor_id`, `recurrence.instructor_id`, `class_slot.instructor_id`, `setting` PK |
-| 1 · AC 2.1.1 | 정원 1 이상 50 이하 | `recurrence` CHECK capacity BETWEEN 1 AND 50 |
+| 1 · AC 2.1.5 (2.1.1 대체) | 정원 1 이상 50 이하 | `recurrence` CHECK capacity BETWEEN 1 AND 50 |
 | 1 · AC 1.1.6 | 세션 2주, 요청마다 연장 | `auth_session.expires_at` 조건부 UPDATE |
 | 1 · AC 1.1.7 | 로그아웃 즉시 무효 | `auth_session.revoked_at` |
 | 1 · AC 1.2.1 | 첫 로그인에 가입, 누구나 가입 | 가입 트랜잭션의 `INSERT ... ON CONFLICT DO NOTHING`(3.3 가입). 초대 · 승인 컬럼 없음 (의도적 부재) |
@@ -883,22 +883,30 @@ ALTER TABLE entitlement ADD CONSTRAINT entitlement_kind_no_overlap
 | (BE 결정) | 같은 강사 · 같은 시각에 휴강 아닌 수업은 하나 | `class_slot_time_uidx` 부분 유니크. 슬롯 생성 쿼리의 `NOT EXISTS`는 휴강한 시각도 건너뜀 |
 | 1 · AC 2.2.1 | 매일 1회 오픈 범위 끝까지 채움 | 같은 쿼리를 매일 자정 · 앱 시작 때 전체 강사로 실행 |
 | 1 · AC 2.2.2 | 배치를 여러 번 돌려도 결과 동일 | 위 유니크 + INSERT ... ON CONFLICT DO NOTHING |
-| 1 · AC 2.3.1 | 휴강. 예약이 있으면 확인 창 | `class_slot.canceled_at` + `booking.cancel_reason` (처리는 write-paths 5.2) |
+| 1 · AC 2.3.4 (2.3.1 대체) | 휴강. 예약이 있으면 확인 창 | `class_slot.canceled_at` + `booking.cancel_reason` (처리는 write-paths 5.2) |
 | 1 · AC 2.3.5 | 예약이 있는 슬롯은 시각 변경 불가 | 조건부 UPDATE `WHERE taken = 0` ([쓰기 경로](../../booking/write-paths.md)) |
 | 1 · AC 2.3.3 | 삭제 · 변경은 해당 슬롯에만 | `recurrence`와 `class_slot`을 분리. 규칙은 안 건드린다 |
 | 1 · AC 2.5 | 반복 규칙 없이 한 번만 여는 수업. 지금 이후 · 오픈 범위 안 · 같은 시각 없음 | `class_slot.recurrence_id` NULL 허용 + `class_slot_time_uidx`. 시각 · 범위 검사는 애플리케이션. 규칙이 만든 슬롯의 소유자 일치는 복합 FK `class_slot_recurrence_owner_fk` |
 | 1 · AC 2.4.1 | 오픈 범위 7~28일 | `setting` CHECK open_range_days BETWEEN 7 AND 28 |
-| 1 · AC 2.4.2 | 늘리면 즉시 채움, 줄여도 슬롯은 남김 | `InstructorOpenRangeExtendedEvent` 이벤트로 같은 트랜잭션에서 슬롯 생성. 줄일 때는 DELETE 경로 없음 |
+| 1 · AC 2.4.2 | 늘리면 즉시 채움, 줄여도 슬롯은 남김 | `InstructorOpenRangeExtendedEvent` 이벤트로 같은 트랜잭션에서 슬롯 생성과 그 강사의 월 정액 주기 생성(월 정액마다 savepoint). 줄일 때는 DELETE 경로 없음 |
 | 1 · AC 3.1.2 | 동명이인 허용 | `member.name`에 UNIQUE 없음 (의도적 부재) |
-| 1 · AC 3.2.3 · 3 · AC 5.2.1 | 잔여는 0 이상 max_count 이하 | `entitlement` CHECK used_count 범위 |
+| 1 · AC 3.2.19 · 3 · AC 5.2.3 (3.2.3 · 5.2.1 대체) | 잔여는 0 이상 max_count 이하 | 잔여 수정 조건부 UPDATE의 `used_count - $delta BETWEEN 0 AND max_count`(밖이면 422 REMAINING_OUT_OF_RANGE). 마지막 방어는 `entitlement_used_range` CHECK |
 | 1 · AC 3.2.5 | 등록할 때 종류를 고름 | 등록 요청의 `kind`(`PASS` · `SUBSCRIPTION`). 월 정액은 `subscription`, 횟수권은 `entitlement`로 간다 |
-| 1 · AC 3.2.6 | 월 정액 입력값 | `subscription` CHECK period_unit(`WEEK` · `FOUR_WEEKS`) · count_per_period · period_count |
+| 1 · AC 3.2.12 (3.2.6 대체) | 월 정액 입력값 | `subscription` CHECK period_unit(`WEEK` · `FOUR_WEEKS`) · count_per_period · period_count |
 | (DEC-0011) | 등록 기간은 4주 단위, 종료일은 마지막 주기의 마지막 날 | `subscription_four_week_multiple` · `subscription_end` CHECK |
 | 1 · AC 3.2.13 (3.2.7 대체) | 주기는 시작일부터 7일 · 28일 | 주기 생성 쿼리([수강권 쓰기 경로](../../entitlement/write-paths.md) 2)가 `starts_on + 주기 길이 × n`으로 센다 |
-| 1 · AC 3.2.8 | 주기별 수강권 자동 생성, 중복 없음 | `entitlement_period_uidx` (source_id, window_start) |
+| 1 · AC 3.2.8 | 주기별 수강권 자동 생성, 중복 없음 | 등록 직후 · 매일 자정 · 앱 시작 · 오픈 범위 확장 때 생성 쿼리(월 정액마다 따로 트랜잭션 · savepoint). 중복은 `entitlement_period_uidx` (source_id, window_start) + `ON CONFLICT DO NOTHING` |
 | 1 · AC 3.2.9 | 마지막 주기 뒤로는 만들지 않음 | 생성 쿼리의 `generate_series(0, period_count - 1)` |
 | 1 · AC 3.2.10 | 다른 종류 기간 겹침 금지 | `entitlement_kind_no_overlap` EXCLUDE + 등록 시 애플리케이션 검사 |
 | 1 · AC 3.2.11 | 같은 종류는 겹쳐도 됨 | 위 EXCLUDE가 `kind WITH <>`라 같은 종류는 비교하지 않음 |
+| 1 · AC 3.2.15 | 만료되지 않은 다른 종류가 있으면 등록하지 않음 | 등록 트랜잭션의 `active_until` 검사([수강권 쓰기 경로](../../entitlement/write-paths.md) 1). 월 정액은 등록 전체 기간으로 본다. OTHER_KIND_ACTIVE + `availableFrom` |
+| 1 · AC 3.2.17 | 화면이 못 막은 동시 등록도 서버가 거부 | 회원 행 `FOR NO KEY UPDATE` 뒤 검사 · INSERT. 두 탭의 다른 종류 동시 등록은 하나만 저장 |
+| 1 · AC 3.2.18 | 수강권 삭제 · 기간 수정 · 중도 종료 없음 | DELETE · 기간 UPDATE 경로 없음 (의도적 부재) |
+| 1 · AC 3.2.4 · 3.2.20 · 2 · AC 2.1.5 ~ 2.1.9 | 카드 모양 · 상태 · 순서, 목록은 맨 앞 카드 · 상세는 전부 | 카드 조회 쿼리 한 번(`/* member cards */`, [수강권 데이터 모델](../../entitlement/data-model.md)) + 애플리케이션의 상태 · 순서 계산. 목록 · 상세는 읽기 전용 REPEATABLE READ 트랜잭션 하나 |
+| 1 · AC 3.2.19 · 3 · AC 5.2.3 | 월 정액은 지금 주기만 수정 | 잔여 수정 조건부 UPDATE의 `window_start <= $today <= window_end`. 0행이면 PERIOD_NOT_CURRENT |
+| 1 · AC 3.2.21 · 3 · AC 5.2.4 · Q27 | 종료일이 지난 횟수권은 수정하지 않음, 시작 전은 수정 | 조건부 UPDATE의 `kind = 'PASS' AND $today <= window_end`. 0행이면 ENTITLEMENT_EXPIRED |
+| (BE 결정) | 잔여 수정이 그 사이 예약 차감을 덮어쓰지 않음 | 바꿀 양을 받아 `used_count = used_count - $delta`로 상대 UPDATE([수강권 쓰기 경로](../../entitlement/write-paths.md) 3) |
+| 1 · AC 3.3.4 | 수강 종료 회원에게 등록하지 않음, 주기 수강권은 계속 생성 | 등록의 회원 잠금 조회가 `member.status`를 보고 MEMBER_ENDED. 주기 생성 대상은 회원 상태를 보지 않는다 |
 | 1 · AC 3.3.1 | 수강 종료는 삭제가 아님 | `member.status` ENDED. DELETE 경로 없음 |
 | 1 · AC 3.3.3 | ENDED를 ACTIVE로 되돌림 | `member.status` UPDATE. 상태 전이를 막는 제약 없음 |
 | (BE 결정) | 입력 상한: 이름 50자 · 메모 500자 · 횟수 999 · 주기당 99회 · 등록 48주 | `member` · `entitlement` · `subscription` CHECK. 애플리케이션이 먼저 400으로 거른다 |
@@ -1037,15 +1045,15 @@ ALTER TABLE entitlement ADD CONSTRAINT entitlement_kind_no_overlap
 ```
 
 - `state`: 시작일이 오늘 이후면 NOT_STARTED, 종료일이 지났으면 EXPIRED. 월 정액은 등록 전체로 판단하고 잔여 0은 만료가 아니다(PRD-0001 AC 3.2.15)
-- 카드 순서: ACTIVE이고 잔여 1 이상(끝 날짜 이른 순. 횟수권 `endsOn`, 월 정액 `currentPeriod.endsOn`, PRD-0003 AC 1.3.5) → ACTIVE 잔여 0 → NOT_STARTED(시작일 이른 순) → EXPIRED(종료일 늦은 순). 맨 앞이 다음에 차감될 수강권이다(PRD-0002 AC 2.1.8). EXPIRED는 회원 상세에만 준다(AC 3.2.4, PRD-0002 AC 2.1.9)
+- 카드 순서: ACTIVE이고 잔여 1 이상(끝 날짜 이른 순. 횟수권 `endsOn`, 월 정액 `currentPeriod.endsOn`, PRD-0003 AC 1.3.5) → ACTIVE 잔여 0(같은 끝 날짜 이른 순. `currentPeriod`가 없는 월 정액은 이 묶음이고 `endsOn`으로 줄을 선다) → NOT_STARTED(시작일 이른 순) → EXPIRED(종료일 늦은 순). 기준 날짜가 같으면 횟수권이 먼저, 같은 종류끼리는 `id` 순. 맨 앞이 다음에 차감될 수강권이다(PRD-0002 AC 2.1.8). EXPIRED는 회원 상세에만 준다(AC 3.2.4, PRD-0002 AC 2.1.9)
 - 월 정액 `currentPeriod`는 `source_id`가 그 등록이고 오늘을 덮는 `entitlement` 행이다
 - 월 정액 요청은 응답 카드의 `limit`과 같은 모양이다. `weeks`는 등록 기간(주)이고 4의 배수, 4 ~ 48이다(PRD-0001 AC 3.2.12). 서버가 `period_count`(`WEEK`면 `weeks`, `FOUR_WEEKS`면 `weeks / 4`)와 종료일(`startsOn + 7 × weeks − 1일`, AC 3.2.14)을 계산한다. 클라이언트가 종료일을 보내지 않으므로 둘이 어긋날 수 없다. `limit.count`는 1 ~ 99. 저장한 뒤 오픈 범위 안의 주기를 같은 트랜잭션에서 만든다([수강권 쓰기 경로](../../entitlement/write-paths.md) 1.2)
 - 등록 입력: 횟수권은 `startsOn <= endsOn`, `maxCount` 1 ~ 999. 종료일이 오늘 이전이면 400이다. 시작일이 지난 것은 받는다(이미 진행 중인 수강권을 옮겨 적는 경우). 월 정액도 종료일 기준으로 같다. 회원을 404로 확인한 뒤 ENDED면 422 MEMBER_ENDED(다시 활성화한 뒤 등록). 다른 종류와 기간이 겹치면 ENTITLEMENT_PERIOD_OVERLAP(AC 3.2.10), 만료되지 않은 다른 종류가 있으면 ENTITLEMENT_OTHER_KIND_ACTIVE와 `availableFrom`(그 수강권들 중 가장 늦은 종료일의 다음 날, AC 3.2.15). 둘 다면 뒤의 것. 서버가 다시 검사한다(AC 3.2.17)
-- 잔여 수정: `{id}`는 횟수권은 카드 `id`, 월 정액은 `currentPeriod.entitlementId`. 바꿀 양(0이 아닌 정수)을 보낸다. 사이에 끼어든 예약 차감을 덮어쓰지 않기 위해서다. 종료일이 지난 횟수권은 고칠 수 없고, 시작 전 횟수권은 고칠 수 있다. 복구와의 충돌은 BE-0003 Q15
+- 잔여 수정: `{id}`는 횟수권은 카드 `id`, 월 정액은 `currentPeriod.entitlementId`. 바꿀 양(0이 아닌 정수)을 보낸다. 사이에 끼어든 예약 차감을 덮어쓰지 않기 위해서다. int 범위 밖 정수는 등록의 정수 필드처럼 400(`delta`)이다. 종료일이 지난 횟수권은 고칠 수 없고, 시작 전 횟수권은 고칠 수 있다. 복구와의 충돌은 BE-0003 Q15
   ```sql
   UPDATE entitlement SET used_count = used_count - $delta
    WHERE id = $id                                                    -- + 소유자 조건
-     AND used_count - $delta BETWEEN 0 AND max_count
+     AND used_count - CAST($delta AS bigint) BETWEEN 0 AND max_count   -- int 끝값이어도 넘치지 않게
      AND ((kind = 'PASS' AND $today <= window_end)                   -- 횟수권: 끝나지 않은 것
           OR (window_start <= $today AND $today <= window_end));     -- 월 정액: 진행 중인 주기
   ```
