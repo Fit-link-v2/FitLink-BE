@@ -97,15 +97,19 @@ flowchart TB
 
 ### 1.4 로그에 토큰 없음
 
-- [ ] RED: `[BE-0002 AC-7] 기본 수준에서 POST 405 · 없는 하위 경로 404 → 출력에 토큰 없음, WARN 줄 있음`, `TRACE에서 살아 있는 토큰 · 끊긴 토큰으로 home → 출력에 두 토큰 없음, TRACE 줄 있음`
-- [ ] GREEN: 공통 에러 처리기의 로그 요청 주소에서 `/m/` 뒤를 `***`로. 요청 주소를 DEBUG · TRACE에 찍는 logger를 찾아 `application.yml`의 INFO 고정 목록에 더한다(회원 추가 · 재발급과 같은 방식). 목록이 길어지면 로그 출력 단계에서 `/m/` 뒤를 가리는 방식으로 바꾼다
-- [ ] REFACTOR: 고정 목록 주석 정리
-- 정할 것: 목록 방식과 출력 단계 마스킹 중 어느 쪽인지(RED가 찾은 logger 수를 보고)
+- [x] RED: `[BE-0002 AC-7] 기본 수준에서 POST 405 · 없는 하위 경로 404 → 출력에 토큰 없음, WARN 줄 있음`, `TRACE에서 살아 있는 토큰 · 끊긴 토큰으로 home → 출력에 두 토큰 없음, TRACE 줄 있음`
+- [x] GREEN: 로그 출력 단계에서 `/m/` 뒤를 `***`로 가린다(`logback-spring.xml`의 메시지 · 예외 변환기)
+- [x] REFACTOR: 고정 목록 주석 정리
+- 정한 것: logger INFO 고정 목록 대신 출력 단계 마스킹이다. RED에서 기본 수준의 `PageNotFound` WARN과 공통 에러 처리기 WARN이 `/m/{token}`을 남겼다. 목록으로는 이 WARN까지 꺼야 막을 수 있다. 변환기는 `common/config`(`LinkTokenMask` · `MaskedMessageConverter` · `MaskedThrowableConverter`)에 두고, 규칙은 Spring Boot `defaults.xml` 뒤에 둬야 기본 규칙을 덮는다. 공통 에러 처리기는 고치지 않았다
+- 정한 것: 가리는 모양은 앞에 글자 · 숫자가 없는 `m/` 뒤의 경로 조각 하나다. 토큰 모양이 틀린 값(한 글자를 빠뜨린 링크)도 진짜 토큰에 가까워 같이 가린다. 예외 메시지의 `m/{token}`(앞에 `/`가 없는 "No static resource m/…")도 가린다
+- 테스트에서 알게 된 것: MockMvc의 DispatcherServlet은 logger 이름이 `org.springframework.test.web.servlet…`이라 `org.springframework.web`을 TRACE로 내려도 요청 주소 로그가 나오지 않았다. 처음 TRACE 테스트가 구현 전에 통과한 이유다. 그 logger를 TRACE 목록에 더해 운영의 `DispatcherServlet` DEBUG를 재현하고, 출력에 `m/***`가 있는지도 본다
+- 테스트: `MemberHomeLoggingTests` 3개(기본 수준 405 · 404, TRACE home, 예외 출력), `LinkTokenMaskTests` 10개. 전체 536개 통과
+- 변이 4건(메시지 규칙 제거, 예외 규칙 제거, 규칙을 `defaults.xml` 앞으로, 앞 글자 조건 제거)을 모두 잡았다
 
 ## Phase 1 끝난 뒤 확인
 
-- [ ] `./gradlew test` 전체 통과, `ModularityTests` · `ArchitectureTests` 통과
-- [ ] local에서 앱을 띄워 회원 추가 → `curl`로 home 200 · 헤더 · Set-Cookie 없음 → 재발급 → 이전 토큰 404 → 강사 목록 `linkOpened` true. 허용 출처 · 다른 출처 `Origin` 헤더로 한 번씩
+- [x] `./gradlew test` 전체 통과(536개), `ModularityTests` · `ArchitectureTests` 통과. 1-a ~ 1-d 코드 커밋마다 전체 테스트를 따로 돌려 모두 통과(490 · 500 · 512 · 523 · 536)
+- [x] local에서 앱을 띄워 curl로 확인 — 2026-11-30(월). 점검용 강사 · 세션은 DB에 직접 넣고 끝난 뒤 지웠다. 카카오 키는 쓰지 않아 `.env` 대신 점검용 값을 넘겼다. 회원 추가 → home 200 `{ member: { name }, … }`(메모 없음) · 세 헤더 · `Set-Cookie` 없음, 강사 세션 쿠키를 붙여도 `Set-Cookie` 없고 세션 만료 그대로, 허용 출처 `http://localhost:5173` → Allow-Origin · Allow-Credentials, 다른 출처 403(헤더 있음), POST 405 · 없는 하위 경로 404(헤더 있음), `first_opened_at` · `last_used_at` 기록, 강사 목록 `unopenedCount` 0 · `linkOpened` true, 재발급 뒤 이전 토큰 404 LINK_INVALID. 앱 로그 ERROR 0건, WARN 4건(보낸 405 · 404 · LINK_INVALID와 `PageNotFound`)에 토큰 없이 `/m/***`. 11개 항목 모두 기대대로
 
 ## Phase 2: PRD-0002 US 1 · US 2 · US 3 — home 화면 데이터
 

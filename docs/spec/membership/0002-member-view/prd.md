@@ -307,8 +307,9 @@ flowchart TD
 
 #### 로그
 
-- 공통 에러 처리기는 WARN · ERROR 로그에 요청 주소를 남긴다. `/m/` 뒤를 `***`로 바꿔 남긴다. 회원 API의 405 · 없는 하위 경로 · 500이 기본 로그 수준에서 토큰을 남기지 않게 하려는 것이다
-- DEBUG · TRACE에서 요청 주소를 찍는 프레임워크 logger는 회원 추가 · 재발급 때와 같이 `application.yml`의 INFO 고정 목록에 더한다. TRACE 테스트가 찾은 logger가 많으면 로그 출력 단계에서 가리는 방식으로 바꾼다
+- 로그 출력 단계에서 `/m/` 뒤를 `***`로 가린다. `logback-spring.xml`이 Spring Boot 기본 콘솔 설정(`defaults.xml` · `console-appender.xml`)을 읽고 메시지(`%m`)와 예외(`%wEx`) 변환기만 가리는 것으로 바꾼다. 우리 코드와 프레임워크 로그를 수준과 상관없이 덮는다
+- logger를 INFO로 고정하는 목록(회원 추가 · 재발급 때의 방식)으로 막지 않는 이유: 기본 수준에서도 공통 에러 처리기(405 · 404의 WARN)와 `PageNotFound` WARN이 요청 주소를 남긴다. 목록으로 막으려면 이 WARN까지 꺼야 한다
+- 파일 로그 · 구조화 로그(JSON)는 쓰지 않는다. 켜게 되면 같은 변환기를 붙인다. 에러 리포팅(Sentry 등)은 로그 이벤트 원문을 보내므로 도입할 때 따로 가린다(Q40)
 
 #### 시각
 
@@ -324,7 +325,8 @@ auth/security/
   SecurityConfig                 /m/** 인증 없이 허용, CORS, 회원 API 응답 헤더
   SessionAuthenticationFilter    /m/** 에서 돌지 않음
 auth/config/                     CORS 허용 출처 설정값(기본값 없음)
-common/exception/GlobalErrorHandler  로그의 요청 주소에서 /m/ 뒤를 가림
+common/config/LinkTokenMask · MaskedMessageConverter · MaskedThrowableConverter
+resources/logback-spring.xml     로그 출력에서 /m/ 뒤를 가림
 membership/
   MembershipFacade               + openLink(token): 확인 · 기록. 없으면 404 LINK_INVALID
   MembershipLinkInfo             (새) memberId · instructorId
