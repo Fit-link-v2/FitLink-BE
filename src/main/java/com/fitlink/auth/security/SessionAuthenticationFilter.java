@@ -31,6 +31,13 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 		this.cookies = cookies;
 	}
 
+	// 회원 API는 세션을 읽지 않는다. 강사가 같은 브라우저로 회원 링크를 열면 세션 쿠키가 같이 오는데,
+	// 여기서 읽으면 강사 세션을 연장하고 Set-Cookie를 회원 화면 응답에 내린다
+	@Override
+	protected boolean shouldNotFilter(HttpServletRequest request) {
+		return MemberApi.PATHS.matches(request);
+	}
+
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
 			throws ServletException, IOException {

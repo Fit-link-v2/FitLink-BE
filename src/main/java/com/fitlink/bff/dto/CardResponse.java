@@ -20,7 +20,8 @@ public sealed interface CardResponse {
 		};
 	}
 
-	private static Period period(Card.Period current) {
+	// 카드의 지금 주기와 회원 화면 날짜 칩의 주기가 같은 모양이다
+	static Period period(Card.Period current) {
 		return (current == null) ? null : new Period(current.entitlementId(), current.startsOn(), current.endsOn(),
 				current.maxCount(), current.remaining());
 	}

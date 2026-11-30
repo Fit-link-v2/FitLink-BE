@@ -38,6 +38,7 @@ class SecurityConfig {
 				.requestMatchers("/actuator/health").permitAll()
 				.requestMatchers(HttpMethod.GET, "/auth/kakao", "/auth/kakao/callback").permitAll()
 				.requestMatchers(HttpMethod.POST, "/auth/logout").permitAll()
+				.requestMatchers(MemberApi.PATHS).permitAll()
 				.anyRequest().authenticated())
 			.exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, e) -> errors.write(response,
 					AuthErrorCode.UNAUTHENTICATED)))
