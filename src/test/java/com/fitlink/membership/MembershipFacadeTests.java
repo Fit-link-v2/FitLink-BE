@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fitlink.IntegrationTest;
 import com.fitlink.common.exception.FitlinkException;
+import com.fitlink.membership.model.LinkToken;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 class MembershipFacadeTests extends IntegrationTest {
@@ -18,6 +20,9 @@ class MembershipFacadeTests extends IntegrationTest {
 
 	@Autowired
 	TransactionTemplate tx;
+
+	@Autowired
+	PlatformTransactionManager transactions;
 
 	MembershipFixtures given;
 
@@ -58,6 +63,27 @@ class MembershipFacadeTests extends IntegrationTest {
 
 		assertThatThrownBy(() -> facade.lockActive(instructorId, active))
 			.isInstanceOf(IllegalTransactionStateException.class);
+	}
+
+
+	// 회원 화면처럼 부르는 쪽이 읽기 전용 트랜잭션을 열고 있어도 기록은 따로 커밋된다
+	@Test
+	void 링크_열기는_부르는_쪽의_읽기_전용_트랜잭션과_따로_기록을_커밋한다() {
+		long memberId = given.member(instructorId, "김OO", "ACTIVE");
+		LinkToken token = LinkToken.generate();
+		given.link(memberId, token.hash(), null, null);
+		TransactionTemplate readOnly = new TransactionTemplate(transactions);
+		readOnly.setReadOnly(true);
+
+		MembershipLinkInfo info = readOnly.execute(status -> {
+			MembershipLinkInfo opened = facade.openLink(token.raw());
+			status.setRollbackOnly();
+			return opened;
+		});
+
+		assertThat(info).isEqualTo(new MembershipLinkInfo(memberId, instructorId));
+		assertThat(jdbc.sql("SELECT first_opened_at IS NOT NULL FROM member_link").query(Boolean.class).single())
+			.isTrue();
 	}
 
 }

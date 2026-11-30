@@ -23,6 +23,17 @@ class LinkTokenTests {
 	}
 
 	@Test
+	void 회원_화면에서_받은_토큰은_발급한_토큰과_같은_해시를_주고_모양이_다르면_해시를_주지_않는다() {
+		LinkToken token = LinkToken.generate();
+
+		assertThat(LinkToken.hashOf(token.raw())).hasValueSatisfying(hash -> assertThat(hash).isEqualTo(token.hash()));
+		assertThat(LinkToken.hashOf(token.raw().substring(1))).isEmpty();
+		assertThat(LinkToken.hashOf(token.raw() + "A")).isEmpty();
+		assertThat(LinkToken.hashOf(token.raw().substring(1) + "+")).isEmpty();
+		assertThat(LinkToken.hashOf("")).isEmpty();
+	}
+
+	@Test
 	void 문자열로_바꿔도_원본이_나오지_않는다() {
 		LinkToken token = LinkToken.generate();
 
