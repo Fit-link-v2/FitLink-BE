@@ -27,15 +27,18 @@ class SessionCleanupJobTests extends IntegrationTest {
 			.sql("INSERT INTO instructor (provider, provider_user_id) VALUES ('KAKAO', '1001') RETURNING id")
 			.query(Long.class)
 			.single();
-		String expired = sessions.issue(instructorId); // id 1. 테스트마다 id를 1부터 다시 센다
-		String loggedOut = sessions.issue(instructorId); // id 2
-		String valid = sessions.issue(instructorId); // id 3
-		jdbc.sql("UPDATE auth_session SET expires_at = now() - interval '1 second' WHERE id = 1").update();
+		String expired = sessions.issue(instructorId);
+		String loggedOut = sessions.issue(instructorId);
+		String valid = sessions.issue(instructorId);
+		List<Long> ids = remainingIds(); // 발급 순서대로 expired · loggedOut · valid
+		jdbc.sql("UPDATE auth_session SET expires_at = now() - interval '1 second' WHERE id = :id")
+			.param("id", ids.get(0))
+			.update();
 		sessions.revoke(loggedOut);
 
 		job.daily();
 
-		assertThat(remainingIds()).containsExactly(2L, 3L);
+		assertThat(remainingIds()).containsExactly(ids.get(1), ids.get(2));
 		// 행이 지워진 뒤에도 그 쿠키로는 로그인되지 않고, 남은 로그아웃 행 · 유효한 행은 원래대로 동작한다
 		mockMvc.perform(get("/me").cookie(new Cookie("SESSION", expired))).andExpect(status().isUnauthorized());
 		mockMvc.perform(get("/me").cookie(new Cookie("SESSION", loggedOut))).andExpect(status().isUnauthorized());

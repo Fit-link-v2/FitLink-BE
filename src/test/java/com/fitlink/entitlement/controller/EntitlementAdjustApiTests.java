@@ -58,13 +58,8 @@ class EntitlementAdjustApiTests extends IntegrationTest {
 
 	Cookie session;
 
-	// 매 테스트 전에 번호를 1부터 다시 세므로 강사 · 회원 · 수강권 · 월 정액 id가 모두 1이 된다.
-	// 응답 카드를 찾을 때 인자를 서로 바꿔 넣어도 통과하지 않도록 시작 번호를 서로 다르게 둔다
 	@BeforeEach
 	void 강사와_ACTIVE_회원() {
-		jdbc.sql("SELECT setval('member_id_seq', 100), setval('entitlement_id_seq', 200), setval('subscription_id_seq', 300)")
-			.query()
-			.singleRow();
 		members = new MembershipFixtures(jdbc);
 		given = new EntitlementFixtures(jdbc);
 		instructorId = members.instructor("1001");
@@ -215,6 +210,22 @@ class EntitlementAdjustApiTests extends IntegrationTest {
 		long id = pass("2026-11-01", "2026-11-30", 10, used);
 
 		adjust(id, delta).andExpect(status().isOk()).andExpect(jsonPath("$.remaining").value(remaining));
+	}
+
+	// 운영에서는 횟수권(entitlement)과 월 정액(subscription) 번호가 둘 다 1부터 시작해 같은 번호가 생긴다. 번호가 같은
+	// 시작 전 월 정액이 카드 순서상 앞에 있어도 고친 횟수권의 카드를 준다. 등록 규칙상 이 조합은 생기지 않지만 DB는 허용한다
+	@Test
+	void 횟수권과_월_정액의_번호가_같아도_고친_횟수권의_카드를_준다() throws Exception {
+		jdbc.sql("SELECT setval('entitlement_id_seq', 9000, false), setval('subscription_id_seq', 9000, false)")
+			.query()
+			.singleRow();
+		long subscription = given.subscription(memberId, "WEEK", 2, "2026-11-20", 4);
+		long id = pass("2026-11-25", "2026-12-31", 10, 0);
+		assertThat(id).isEqualTo(subscription);
+
+		adjust(id, -1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.kind").value("PASS"))
+			.andExpect(jsonPath("$.remaining").value(9));
 	}
 
 	// 수강 종료는 등록만 막는다. 이미 있는 수강권의 남은 횟수는 고칠 수 있다

@@ -34,7 +34,9 @@ public abstract class IntegrationTest {
 	protected TestClock testClock;
 
 	// 동시성 테스트는 @Transactional 롤백과 맞지 않아 매 테스트 전에 비운다.
-	// 테이블 목록은 DB에서 읽는다. 마이그레이션에 테이블을 더하고 여기를 빠뜨려 데이터가 다음 테스트로 새지 않게 하려는 것이다
+	// 테이블 목록은 DB에서 읽는다. 마이그레이션에 테이블을 더하고 여기를 빠뜨려 데이터가 다음 테스트로 새지 않게 하려는 것이다.
+	// id 번호는 테이블마다 다른 값(1001, 2001, 3001, …)에서 시작한다. 모두 1에서 시작하면 강사 · 회원 · 수강권 id가 같아져,
+	// 코드가 인자를 서로 바꿔 넣어도 테스트가 통과한다
 	@BeforeEach
 	void truncateTables() {
 		String tables = String.join(", ", jdbc.sql("""
@@ -42,6 +44,11 @@ public abstract class IntegrationTest {
 				 WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'flyway_schema_history'
 				""").query(String.class).list());
 		jdbc.sql("TRUNCATE " + tables + " RESTART IDENTITY CASCADE").update();
+		jdbc.sql("""
+				SELECT setval(format('%I.%I', schemaname, sequencename),
+				              row_number() OVER (ORDER BY sequencename) * 1000 + 1, false)
+				  FROM pg_sequences WHERE schemaname = 'public'
+				""").query().listOfRows();
 		testClock.reset();
 	}
 
