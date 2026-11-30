@@ -618,6 +618,6 @@ flowchart LR
 
 ## Phase 4 끝난 뒤 확인
 
-- [ ] `./gradlew test` 전체 통과, `ModularityTests` · `ArchitectureTests` 통과
-- [ ] local에서 횟수권 · 월 정액 등록 → 회원 목록 · 상세의 카드 → 잔여 수정 → 오픈 범위 늘리기 뒤 주기를 curl로 한 번씩
+- [x] `./gradlew test` 전체 통과(488개), `ModularityTests` · `ArchitectureTests` 통과. PR #53 ~ #61의 코드 커밋마다 전체 테스트를 따로 돌려 모두 통과
+- [x] local에서 횟수권 · 월 정액 등록 → 회원 목록 · 상세의 카드 → 잔여 수정 → 오픈 범위 늘리기 뒤 주기를 curl로 한 번씩 — 2026-11-29(일). 점검용 강사 · 세션은 DB에 직접 넣고 끝난 뒤 지웠다. V6 적용, 앱 시작 주기 생성 로그, 횟수권 201, 월 정액 201(종료일 2027-01-20, 지금 주기 11-26 ~ 12-02, 주기 3개), 살아 있는 횟수권 회원의 월 정액 422 OTHER_KIND_ACTIVE(availableFrom 2027-01-01), 어제 끝나는 횟수권 400, 목록 frontCard(횟수권 · 월 정액 · null), 잔여 수정 −3 · 범위 밖 422 · delta 0 400 · 지금 주기 −1 · 다음 주기 422, 상세 cards, 오픈 범위 28로 늘린 뒤 주기 5개(12-24까지). 14개 항목 모두 기대대로이고 앱 로그 ERROR 0건(WARN은 보낸 4xx 5건)
 
