@@ -3,7 +3,7 @@
 FitLink 백엔드 개발 레포. 개인 강사의 그룹 수업 예약 서비스의 서버 코드와 설계 문서를 함께 둔다.
 
 - 스택: Java 25 · Spring Boot 4.1 · Spring Modulith, PostgreSQL 17 ([아키텍처 개요](docs/architecture/overview.md))
-- 상태: 기능 0001 강사 세팅 구현 중(Phase 1 로그인 · Phase 2 시간표 완료, Phase 3 회원 · 링크 완료, 다음은 Phase 4 수강권)
+- 상태: 기능 0001 강사 세팅 완료. 다음은 기능 0002 회원 조회
 
 ## 구조
 
@@ -47,6 +47,8 @@ docker compose down                           # 종료. 데이터는 볼륨에 �
 ```
 
 DB가 닿는 테스트는 Testcontainers가 PostgreSQL 컨테이너를 직접 띄운다. compose의 DB는 쓰지 않는다.
+
+PR과 main push마다 GitHub Actions(`.github/workflows/ci.yml`)가 같은 `./gradlew test`를 돌리고, `src`에 문서 번호(ADR · DEC · PRD · AC 번호)가 있는지 검사한다. 실패하면 Actions 실행 화면의 `test-reports`에서 테스트 리포트를 받는다.
 
 Docker Desktop이 아닌 Colima를 쓰면 Testcontainers가 Docker를 찾지 못한다. 셸 설정에 다음을 넣는다.
 
