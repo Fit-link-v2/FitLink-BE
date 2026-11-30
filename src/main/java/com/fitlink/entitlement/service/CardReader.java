@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 
-// 카드 목록과 등록 응답이 이 계산을 쓴다. 그래서 같은 수강권은 어디서 읽어도 같은 카드가 된다
+// 카드 목록 · 등록 응답 · 잔여 수정 응답이 이 계산을 쓴다. 그래서 같은 수강권은 어디서 읽어도 같은 카드가 된다
 @Service
 public class CardReader {
 

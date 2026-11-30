@@ -1,10 +1,12 @@
 package com.fitlink.entitlement.service;
 
+import com.fitlink.common.exception.CommonErrorCode;
 import com.fitlink.common.exception.FitlinkException;
 import com.fitlink.common.exception.InvalidRequestException;
 import com.fitlink.entitlement.exception.EntitlementErrorCode;
 import com.fitlink.entitlement.model.Card;
 import com.fitlink.entitlement.model.OtherKind;
+import com.fitlink.entitlement.model.OwnedEntitlement;
 import com.fitlink.entitlement.model.PassCard;
 import com.fitlink.entitlement.model.PassRegistration;
 import com.fitlink.entitlement.model.Registration;
@@ -98,6 +100,31 @@ public class EntitlementService {
 		long id = subscriptions.insert(memberId, subscription);
 		periods.generate(id, today);
 		return cards.card(instructorId, memberId, SubscriptionCard.class, id, today);
+	}
+
+	// 남은 횟수에 delta를 더하고 그 수강권의 카드를 준다. id는 횟수권이면 카드 id, 월 정액이면 지금 주기의 entitlementId다.
+	// 조건부 UPDATE 한 번으로 바꾸고, 0행이면 다시 읽어 판정 순서(404 → 종료일 지남 → 지금 주기 아님 → 남은 횟수 범위 밖)로 답한다
+	@Transactional
+	public Card adjust(long instructorId, long id, int delta) {
+		LocalDate today = LocalDate.now(clock);
+		OwnedEntitlement adjusted = entitlements.adjust(instructorId, id, delta, today)
+			.orElseThrow(() -> notAdjusted(instructorId, id, today));
+		return adjusted.pass() ? cards.card(instructorId, adjusted.memberId(), PassCard.class, id, today)
+				: cards.card(instructorId, adjusted.memberId(), SubscriptionCard.class, adjusted.sourceId(), today);
+	}
+
+	private FitlinkException notAdjusted(long instructorId, long id, LocalDate today) {
+		OwnedEntitlement row = entitlements.findOwned(instructorId, id).orElse(null);
+		if (row == null) {
+			return new FitlinkException(CommonErrorCode.NOT_FOUND);
+		}
+		if (row.pass() && row.windowEnd().isBefore(today)) {
+			return new FitlinkException(EntitlementErrorCode.ENTITLEMENT_EXPIRED);
+		}
+		if (!row.pass() && (today.isBefore(row.windowStart()) || today.isAfter(row.windowEnd()))) {
+			return new FitlinkException(EntitlementErrorCode.PERIOD_NOT_CURRENT);
+		}
+		return new FitlinkException(EntitlementErrorCode.REMAINING_OUT_OF_RANGE);
 	}
 
 }
