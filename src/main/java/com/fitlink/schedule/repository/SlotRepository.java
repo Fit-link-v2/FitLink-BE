@@ -102,6 +102,21 @@ public class SlotRepository {
 			.list();
 	}
 
+	// 이 강사의 휴강 아닌 슬롯 중 시작 시각이 [from, to)인 것. class_slot_time_uidx(instructor_id, starts_at,
+	// 휴강 아닌 행만)를 탄다. 같은 강사의 휴강 아닌 수업은 같은 시각에 하나라 시각순이 곧 표시 순서다
+	public List<Slot> findOpenBetween(long instructorId, OffsetDateTime from, OffsetDateTime to) {
+		return jdbc.sql(SELECT_SLOT + """
+				 WHERE c.instructor_id = :instructorId AND c.canceled_at IS NULL
+				   AND c.starts_at >= :from AND c.starts_at < :to
+				 ORDER BY c.starts_at
+				""")
+			.param("instructorId", instructorId)
+			.param("from", from)
+			.param("to", to)
+			.query(SlotRepository::slot)
+			.list();
+	}
+
 	public Optional<Slot> find(long instructorId, long id) {
 		return jdbc.sql(SELECT_SLOT + " WHERE c.id = :id AND c.instructor_id = :instructorId")
 			.param("id", id)

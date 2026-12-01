@@ -7,6 +7,7 @@ import com.fitlink.instructor.InstructorFacade;
 import com.fitlink.schedule.exception.ScheduleErrorCode;
 import com.fitlink.schedule.model.ScheduleZone;
 import com.fitlink.schedule.model.Slot;
+import com.fitlink.schedule.model.Timetable;
 import com.fitlink.schedule.model.UpcomingSlots;
 import com.fitlink.schedule.repository.SlotRepository;
 import java.time.Clock;
@@ -43,6 +44,15 @@ public class SlotService {
 	public UpcomingSlots upcoming(long instructorId) {
 		return new UpcomingSlots(instructors.openRangeDays(instructorId),
 				slots.findUpcoming(instructorId, OffsetDateTime.now(clock)));
+	}
+
+	// 회원 화면의 시간표. 범위는 [오늘 0시, 오늘 + days일 0시)(서울)이고 슬롯 생성의 오픈 범위와 같다.
+	// 부르는 쪽(회원 화면)의 읽기 트랜잭션 안에서 다른 데이터와 같은 시점을 본다
+	@Transactional(readOnly = true)
+	public Timetable timetable(long instructorId, LocalDate today, OffsetDateTime now, int days) {
+		OffsetDateTime from = today.atStartOfDay(ScheduleZone.SEOUL).toOffsetDateTime();
+		OffsetDateTime to = today.plusDays(days).atStartOfDay(ScheduleZone.SEOUL).toOffsetDateTime();
+		return Timetable.of(today, days, now, slots.findOpenBetween(instructorId, from, to));
 	}
 
 	// 상세는 지난 슬롯도 준다

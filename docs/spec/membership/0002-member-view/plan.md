@@ -23,7 +23,8 @@ PR 하나는 변경 500줄 안팎이다. 앞 PR 위에 쌓는다(stacked).
 | 1-d | 1.4 로그 | common |
 | 2-a | 2.1 회원 시간표 | schedule |
 | 2-b | 2.2 오늘을 받는 카드 · 날짜별 주기 | entitlement |
-| 2-c | 2.3 home 조립 · 2.4 doc-sync | bff · 문서 |
+| 2-c | 2.3 home 조립 | bff |
+| 2-d | 2.4 doc-sync | 문서 |
 
 ### 테스트 방식
 
@@ -140,11 +141,14 @@ flowchart TB
 
 ### 2.1 회원 시간표 (ScheduleFacade)
 
-- [ ] RED: `[BE-0002 AC-12] 오픈 범위 7, 오늘 18:00 → 날짜 7개, 오늘 { openClassCount 1, remaining 3 }, 내일 만석 { 1, 0 }, 수업 없는 날 { 0, 0 }`, `휴강 · 시작한 수업은 세지 않음`, `open_range_days 14 → 14개`
-- [ ] RED: `[BE-0002 AC-13] 수업 = [오늘 10:00 started, 오늘 19:00, 내일 19:00 remaining 0], 어제 · 범위 밖 · 휴강 · 다른 강사 수업 없음`, `지금 = 19:00 정각이면 19:00 수업 started`, `date는 서울 날짜, startsAt +09:00`
-- [ ] GREEN: `ScheduleFacade.timetable(instructorId, today, now, days)` → `ScheduleTimetableInfo(List<Day>, List<Slot>)`. prd 3.1의 수업 쿼리(`class_slot_time_uidx` 범위), 날짜별 요약은 Java에서 시작 전 수업만 센다
-- [ ] REFACTOR: 범위 계산(`[오늘 0시, 오늘 + N일 0시)` 서울)을 슬롯 생성의 오픈 범위 계산과 맞춘다
-- 정할 것: Facade 인자로 `days`(N)를 받을지 `[from, to)`를 받을지. 오픈 범위 값은 bff가 `InstructorFacade`에서 읽어 넘긴다(schedule이 `setting`을 직접 읽지 않게)
+- [x] RED: `[BE-0002 AC-12] 오픈 범위 7, 오늘 18:00 → 날짜 7개, 오늘 { openClassCount 1, remaining 3 }, 내일 만석 { 1, 0 }, 수업 없는 날 { 0, 0 }`, `휴강 · 시작한 수업은 세지 않음`, `open_range_days 14 → 14개`
+- [x] RED: `[BE-0002 AC-13] 수업 = [오늘 10:00 started, 오늘 19:00, 내일 19:00 remaining 0], 어제 · 범위 밖 · 휴강 · 다른 강사 수업 없음`, `지금 = 19:00 정각이면 19:00 수업 started`, `date는 서울 날짜, startsAt +09:00`
+- [x] GREEN: `ScheduleFacade.timetable(instructorId, today, now, days)` → `ScheduleTimetableInfo(List<Day>, List<Slot>)`. prd 3.1의 수업 쿼리(`class_slot_time_uidx` 범위), 날짜별 요약은 Java에서 시작 전 수업만 센다
+- [x] REFACTOR: 범위 계산(`[오늘 0시, 오늘 + N일 0시)` 서울)을 슬롯 생성의 오픈 범위 계산과 맞춘다
+- 정한 것: Facade 인자는 `days`(N)다. bff가 `InstructorFacade.openRangeDays`로 읽어 넘기고, schedule은 `setting`을 읽지 않는다. 오늘 · 지금도 bff가 한 번 읽어 넘긴다
+- 정한 것: 날짜별 요약과 `started` 계산은 `schedule/model/Timetable`에 둔다. 범위는 `SlotService.timetable`이 `[오늘 0시, 오늘 + N일 0시)`(서울)로 만든다. 회차 생성(`generate_series(0, N - 1)`의 날짜)과 오픈 범위 검사(`[오늘, 오늘 + N일)`의 날짜)와 같은 경계다. 한쪽은 SQL이라 코드는 합치지 않았다
+- 테스트: `ScheduleFacadeTests` 5개(날짜 7개 · 요약, 14일, 수업 목록과 범위 경계 · 휴강 · 다른 강사, 인덱스 없이 읽어도 시각순, 19:00 정각 started). 구현 전에는 Facade가 없어 컴파일되지 않았다. 전체 541개 통과
+- 변이 12건(휴강 조건 · 강사 조건 제거, 시작 경계 `>` · 끝 경계 `<=`, 정렬 제거, 서울 시각 변환 제거, 남은 자리 = 정원, 시작한 수업도 셈, 날짜 하나 적게, 범위 시작을 지금으로, 범위 끝 하루 더, Facade가 remaining을 버림)을 모두 잡았다. 정렬 제거는 처음에 살았다. 작은 표에서 `class_slot_time_uidx`로 읽혀 정렬 없이도 시각순이었기 때문이라, 인덱스를 끈 트랜잭션에서 순서를 보는 테스트를 더했다
 
 ### 2.2 오늘을 받는 카드 · 날짜별 주기 (EntitlementFacade)
 
