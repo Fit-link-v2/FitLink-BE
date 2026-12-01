@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fitlink.IntegrationTest;
 import com.fitlink.auth.repository.SessionRepository;
+import com.fitlink.bff.service.MemberHomeView;
 import com.fitlink.entitlement.EntitlementFixtures;
 import com.fitlink.membership.MembershipFixtures;
 import com.fitlink.membership.model.LinkToken;
@@ -31,6 +32,8 @@ import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 // 회원 화면 한 장: 만료되지 않은 카드, 오늘부터 오픈 범위(기본 14일)의 날짜 칩, 그 범위의 수업, 날짜별 월 정액 주기.
 // 오늘은 테스트 시계의 기본값 2026-11-12(목) 12:00이다. 카드 순서 · 주기 고르기의 세부 규칙은 entitlement 테스트가 본다
@@ -42,6 +45,12 @@ class MemberHomeApiTests extends IntegrationTest {
 
 	@Autowired
 	LoggingSystem logging;
+
+	@Autowired
+	MemberHomeView view;
+
+	@Autowired
+	PlatformTransactionManager transactions;
 
 	MembershipFixtures members;
 
@@ -256,6 +265,18 @@ class MemberHomeApiTests extends IntegrationTest {
 			.doesNotContain("Suspending current transaction")
 			.doesNotContainIgnoringCase("creating new transaction");
 		assertThat(log.substring(0, begin)).as("링크 기록은 먼저").contains("UPDATE member_link l");
+	}
+
+	// 지금 경로(컨트롤러)에는 바깥 트랜잭션이 없다. 나중에 트랜잭션 안에서 불러도 읽기 설정이 무시되지 않는지 본다
+	@Test
+	void 부르는_쪽에_트랜잭션이_있어도_화면_데이터는_새_읽기_트랜잭션에서_읽는다(CapturedOutput output) {
+		String token = link(members.member(instructorId, "김OO", "ACTIVE"));
+		logging.setLogLevel("org.springframework.jdbc", LogLevel.DEBUG);
+
+		new TransactionTemplate(transactions).executeWithoutResult(status -> view.home(token));
+
+		assertThat(output.getAll()).contains(
+				"Suspending current transaction, creating new transaction with name [com.fitlink.bff.service.MemberHomeView.home]");
 	}
 
 	// 오픈 범위 설정 행은 가입 때 만든다. 없으면 데이터가 깨진 것이라 500이고, 응답 헤더와 로그 규칙은 그대로다

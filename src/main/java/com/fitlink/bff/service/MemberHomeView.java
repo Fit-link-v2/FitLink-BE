@@ -50,6 +50,8 @@ public class MemberHomeView {
 		this.clock = clock;
 		this.snapshot = new TransactionTemplate(transactions);
 		this.snapshot.setName(MemberHomeView.class.getName() + ".home");
+		// 부르는 쪽에 트랜잭션이 있어도 끼지 않고 새로 연다. 끼면 아래의 읽기 전용 · REPEATABLE READ 설정이 무시된다
+		this.snapshot.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 		this.snapshot.setReadOnly(true);
 		this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
 	}
