@@ -1,0 +1,159 @@
+# BE-0002 구현 플랜 · 회원 조회
+
+근거: [prd.md](prd.md) · [ac.yml](ac.yml)
+
+## 개요
+
+| Phase | User Story | AC | 상태 |
+|---|---|---|---|
+| 1 | PRD-0002 US 1 링크 진입(AC 1.1) · US 4 토큰 보호 | AC-1 ~ AC-7 | 계획 |
+| 2 | US 1 응답(AC 1.2) · US 2 수강권 표시 · US 3 날짜 스트립 · 수업 | AC-8 ~ AC-14 | 계획 |
+
+### PR 나누기
+
+PR 하나는 변경 500줄 안팎이다. 앞 PR 위에 쌓는다(stacked).
+
+| PR | 단위 | 모듈 |
+|---|---|---|
+| docs | prd · ac · plan | 문서 |
+| 1-a | 1.1 경로 허용 · 응답 모양 · 링크 확인 · 기록 | auth · membership · bff |
+| 1-b | 1.2 응답 헤더 · 1.3 CORS · 1.4 로그 | auth |
+| 2-a | 2.1 회원 시간표 | schedule |
+| 2-b | 2.2 오늘을 받는 카드 · 날짜별 주기 | entitlement |
+| 2-c | 2.3 home 조립 · 2.4 doc-sync | bff · 문서 |
+
+### 테스트 방식
+
+- DB가 닿는 테스트는 `IntegrationTest`(Testcontainers PostgreSQL, 매 테스트 전 전체 테이블 비우기 · 테이블마다 다른 id 시작값)를 상속한다. API는 MockMvc로 부른다
+- 오늘 · 지금은 테스트용 `Clock`(`@Primary`)으로 고정한다. 링크 기록 시각만 DB `now()`라 "채워졌다 · 앞 값 이상이다"로 본다
+- 토큰은 회원 추가 API 응답의 `linkUrl`에서 꺼낸다. 끊긴 토큰은 재발급 전 것을 쓴다
+- 테스트 이름에는 AC 번호를 쓰지 않는다. 아래 체크박스의 `[BE-0002 AC-n]`이 테스트와 AC의 대응이다
+- 구현 전에 RED를 먼저 돌려 새 테스트가 실패하는지 본다. 구현 뒤 변이(코드를 일부러 틀리게 바꿔 테스트가 잡는지 보기)로 테스트의 힘을 확인한다
+
+## Phase 1: PRD-0002 US 1 · US 4 — 링크 진입 · 토큰 보호
+
+### Phase 1 구조
+
+```mermaid
+flowchart TB
+    subgraph auth["auth 모듈"]
+        SC["security/SecurityConfig<br/>/m/** 허용 · CORS · 회원 API 헤더"]
+        SF["security/SessionAuthenticationFilter<br/>/m/** 건너뜀"]
+        CP["config/ CORS 허용 출처 설정값"]
+    end
+    subgraph bff["bff 모듈"]
+        HC["controller/MemberHomeController<br/>GET /m/{token}/home"]
+        HV["service/MemberHomeView<br/>트랜잭션 1 → 트랜잭션 2"]
+        HM["model/MemberHome"]
+        HR["dto/MemberHomeResponse"]
+    end
+    subgraph membership["membership 모듈"]
+        MF["MembershipFacade.openLink(token)"]
+        LI["MembershipLinkInfo<br/>memberId · instructorId"]
+        EC["exception/MembershipErrorCode<br/>LINK_INVALID 404"]
+        LR["repository/MemberLinkRepository.open(hash)<br/>UPDATE … RETURNING"]
+    end
+    HC --> HV --> MF --> LR
+    HV -->|"이름 (트랜잭션 2)"| MF2["MembershipFacade.member"]
+```
+
+### 1.1 경로 허용 · 응답 모양 · 링크 확인 · 기록
+
+- [ ] RED: `[BE-0002 AC-1] 살아 있는 토큰 → 200 { member: { name }, entitlements: [], days: [], classes: [] }`, `memo · status 필드 없음`, `ENDED 회원도 200`
+- [ ] RED: `[BE-0002 AC-2] 재발급 전 토큰 · 없는 22자 토큰 · 21자 · 23자 · + · = → 404 LINK_INVALID, 본문 같음`, `요청 전후 member_link 행이 같다`
+- [ ] RED: `[BE-0002 AC-3] 처음 열면 first_opened_at · last_used_at 채움, 다시 열면 first_opened_at 그대로 · last_used_at 이상`, `링크 행을 잠근 동안 6번 보내 모두 잠금 대기 → 놓으면 모두 200`, `연 뒤 강사 목록 linkOpened true · unopenedCount 1 감소`
+- [ ] RED: `[BE-0002 AC-4] 쿠키 없이 · 강사 세션 쿠키를 붙여 → Set-Cookie 없음, 세션 expires_at 그대로, 본문 같음`, `404에도 Set-Cookie 없음`
+- [ ] GREEN: `SecurityConfig`에 `/m/**` 허용, `SessionAuthenticationFilter`가 `/m/**`를 건너뜀. `MembershipFacade.openLink(token)`: 22자 base64url이 아니면 DB 없이 LINK_INVALID, 맞으면 `LinkToken`의 SHA-256으로 prd 3.1의 UPDATE … RETURNING(READ COMMITTED 트랜잭션). 0행이면 LINK_INVALID. `MemberHomeView`가 openLink 뒤 읽기 전용 REPEATABLE READ 트랜잭션에서 `MembershipFacade.member`로 이름을 읽는다
+- [ ] REFACTOR: 토큰 해시 계산을 발급 · 확인이 같은 곳(`LinkToken`)에서 하게
+- 정한 것: 트랜잭션 1은 `MemberService.open`의 `REQUIRES_NEW` · READ COMMITTED(부르는 쪽이 읽기 전용 트랜잭션을 열고 있어도 따로 커밋), 트랜잭션 2는 `MemberHomeView`의 `TransactionTemplate`(읽기 전용 · REPEATABLE READ). `MemberHomeView` 메서드 자체는 트랜잭션을 열지 않는다
+- 정한 것: 동시 열기 테스트는 0001 동시 재발급 테스트와 같은 구성이다. 다른 트랜잭션이 링크 행을 `FOR UPDATE`로 잡은 동안 요청을 보내 `pg_stat_activity`의 잠금 대기 수를 확인한 뒤 놓는다
+
+### 1.2 회원 API 응답 헤더
+
+- [ ] RED: `[BE-0002 AC-5] 200 · 404 LINK_INVALID · POST 405 · 없는 하위 경로 404 · 다른 출처 403 → Cache-Control 정확히 no-store, Referrer-Policy no-referrer, X-Robots-Tag noindex, nofollow, Pragma · Expires 없음`(500은 2.3)
+- [ ] GREEN: Security 체인의 CORS 필터 앞에 회원 API 헤더 필터. 요청을 넘기기 전에 세 헤더를 붙인다
+- [ ] REFACTOR: 없음 예상
+
+### 1.3 CORS
+
+- [ ] RED: `[BE-0002 AC-6] 허용 출처의 home → Allow-Origin 그 출처 · Allow-Credentials true, 404에도`, `다른 출처 → 403, Allow-Origin 없음`, `허용 출처 OPTIONS /instructor/members (쿠키 없음) → 200, 메서드 GET · POST · PATCH, 헤더 content-type · x-csrf, * 없음`, `로그인 강사 GET /instructor/members → Allow-Origin`
+- [ ] RED: `[BE-0002 AC-6] 허용 출처 설정이 없음 · 빈 값 · * · 둘 이상 · 경로 붙음 → 앱이 뜨지 않음`, `기본 application.yml에 값이 없고 local 프로필에만 있다`
+- [ ] GREEN: `SecurityConfig`에 `http.cors(...)`. 허용 출처는 `AuthProperties`의 설정값 하나(기본값 없음, `application-local.yml`에 `http://localhost:5173`, 테스트는 `IntegrationTest` 속성, Q41)
+- [ ] REFACTOR: 설정 record 정리
+- 정할 것: 설정 키 이름(`fitlink.auth.cors.allowed-origin` 예정), `Access-Control-Max-Age` 값
+
+### 1.4 로그에 토큰 없음
+
+- [ ] RED: `[BE-0002 AC-7] 기본 수준에서 POST 405 · 없는 하위 경로 404 → 출력에 토큰 없음, WARN 줄 있음`, `TRACE에서 살아 있는 토큰 · 끊긴 토큰으로 home → 출력에 두 토큰 없음, TRACE 줄 있음`
+- [ ] GREEN: 공통 에러 처리기의 로그 요청 주소에서 `/m/` 뒤를 `***`로. 요청 주소를 DEBUG · TRACE에 찍는 logger를 찾아 `application.yml`의 INFO 고정 목록에 더한다(회원 추가 · 재발급과 같은 방식). 목록이 길어지면 로그 출력 단계에서 `/m/` 뒤를 가리는 방식으로 바꾼다
+- [ ] REFACTOR: 고정 목록 주석 정리
+- 정할 것: 목록 방식과 출력 단계 마스킹 중 어느 쪽인지(RED가 찾은 logger 수를 보고)
+
+## Phase 1 끝난 뒤 확인
+
+- [ ] `./gradlew test` 전체 통과, `ModularityTests` · `ArchitectureTests` 통과
+- [ ] local에서 앱을 띄워 회원 추가 → `curl`로 home 200 · 헤더 · Set-Cookie 없음 → 재발급 → 이전 토큰 404 → 강사 목록 `linkOpened` true. 허용 출처 · 다른 출처 `Origin` 헤더로 한 번씩
+
+## Phase 2: PRD-0002 US 1 · US 2 · US 3 — home 화면 데이터
+
+### Phase 2 구조
+
+```mermaid
+flowchart TB
+    subgraph bff["bff 모듈"]
+        HV["service/MemberHomeView<br/>트랜잭션 2: 읽기 전용 REPEATABLE READ<br/>Clock 한 번 → today · now"]
+    end
+    subgraph instructor["instructor 모듈"]
+        IF["InstructorFacade.openRangeDays"]
+    end
+    subgraph schedule["schedule 모듈"]
+        SF["ScheduleFacade (새)<br/>timetable(instructorId, today, now, days)"]
+        TI["ScheduleTimetableInfo (새)<br/>날짜별 요약 · 수업"]
+        SR["repository/SlotRepository<br/>범위 조회"]
+    end
+    subgraph entitlement["entitlement 모듈"]
+        EF["EntitlementFacade<br/>cards(…, today) · datePeriods(…)"]
+        PI["EntitlementDatePeriodInfo (새)"]
+        ER["repository<br/>주기 후보 조회"]
+    end
+    HV --> IF
+    HV --> SF --> SR
+    HV --> EF --> ER
+```
+
+### 2.1 회원 시간표 (ScheduleFacade)
+
+- [ ] RED: `[BE-0002 AC-12] 오픈 범위 7, 오늘 18:00 → 날짜 7개, 오늘 { openClassCount 1, remaining 3 }, 내일 만석 { 1, 0 }, 수업 없는 날 { 0, 0 }`, `휴강 · 시작한 수업은 세지 않음`, `open_range_days 14 → 14개`
+- [ ] RED: `[BE-0002 AC-13] 수업 = [오늘 10:00 started, 오늘 19:00, 내일 19:00 remaining 0], 어제 · 범위 밖 · 휴강 · 다른 강사 수업 없음`, `지금 = 19:00 정각이면 19:00 수업 started`, `date는 서울 날짜, startsAt +09:00`
+- [ ] GREEN: `ScheduleFacade.timetable(instructorId, today, now, days)` → `ScheduleTimetableInfo(List<Day>, List<Slot>)`. prd 3.1의 수업 쿼리(`class_slot_time_uidx` 범위), 날짜별 요약은 Java에서 시작 전 수업만 센다
+- [ ] REFACTOR: 범위 계산(`[오늘 0시, 오늘 + N일 0시)` 서울)을 슬롯 생성의 오픈 범위 계산과 맞춘다
+- 정할 것: Facade 인자로 `days`(N)를 받을지 `[from, to)`를 받을지. 오픈 범위 값은 bff가 `InstructorFacade`에서 읽어 넘긴다(schedule이 `setting`을 직접 읽지 않게)
+
+### 2.2 오늘을 받는 카드 · 날짜별 주기 (EntitlementFacade)
+
+- [ ] RED: `[BE-0002 AC-14] 주당 2회 · 주기 1 사용 1회 → 주기 1 날짜 remaining 1, 주기 2 날짜 remaining 2, 등록 종료일 뒤 날짜 없음`, `횟수권만 → 없음`, `같은 날짜에 주기 둘(잔여 0 · 끝 이른, 잔여 1 · 끝 늦음) → 잔여 1인 주기`, `다른 강사의 회원 → 없음`
+- [ ] RED: `[BE-0002 AC-10] cards(…, today)가 Clock이 아닌 넘긴 today로 상태 · 지금 주기를 계산한다`
+- [ ] GREEN: `EntitlementFacade.cards(instructorId, memberIds, today)`(기존 `CardReader` 오버로드를 연다), `EntitlementFacade.datePeriods(instructorId, memberId, today, days)` → 날짜별 `EntitlementDatePeriodInfo`. 후보는 prd 3.1의 주기 후보 쿼리, 날짜마다 고르기는 카드 순서와 같은 기준(잔여 1 이상 먼저, 끝 날짜 이른 순, 같으면 id 순)
+- [ ] REFACTOR: 고르기 기준을 `CardOrder`와 한 곳에서 정의할 수 있는지 본다
+- 정할 것: 날짜별 결과 모양(날짜 → 주기 Map 또는 목록)
+
+### 2.3 home 조립 (MemberHomeView)
+
+- [ ] RED: `[BE-0002 AC-10] 횟수권 ACTIVE 잔여 3 · 잔여 0 · NOT_STARTED · 어제 끝난 EXPIRED → entitlements 3장, 강사 상세 cards에서 EXPIRED를 뺀 것과 같음`, `월 정액 등록 종료일 오늘 → 있음, 어제 → 없음`, `지금 주기 잔여 0 → 있음`
+- [ ] RED: `[BE-0002 AC-11] 수강권 없음 · 만료만 → entitlements [], days · classes 정상`, `ENDED 회원 → 카드 그대로`
+- [ ] RED: `[BE-0002 AC-14] days[].period = 그날의 주기, 없으면 null`
+- [ ] RED: `[BE-0002 AC-9] 다른 회원(이름 · 메모 · 수강권)과 taken > 0 수업이 있어도 응답에 다른 회원의 이름 · 메모 · 회원 id · 수강권 id, 예약자 명단 필드가 없음`
+- [ ] RED: `[BE-0002 AC-8] 트랜잭션 2 안에서 이름 · 오픈 범위 · 카드 · 주기 · 수업 SQL이 차례로 돌고 사이에 트랜잭션을 새로 열지 않는다`(0001 4.7처럼 `org.springframework.jdbc` DEBUG 로그로 확인), `읽을 때마다 1ms 가는 Clock이 23:59:59.999에서 출발 → 카드 상태 · days[0] · started · period가 모두 첫 읽기의 날짜`(TestClock에 읽을 때마다 가는 모드를 더한다)
+- [ ] RED: `[BE-0002 AC-5 · AC-7] 오픈 범위 설정 행이 없는 강사의 회원 → 500, 세 헤더 있음, ERROR 로그에 토큰 없음`
+- [ ] GREEN: `MemberHomeView`가 트랜잭션 2에서 Clock을 한 번 읽어 Facade들에 넘기고, 만료 카드를 빼고, 날짜로 주기를 짝짓는다. bff `model` · `dto`로 옮긴다(Info는 service만, dto는 controller만)
+- [ ] REFACTOR: 카드 변환을 강사 회원 상세와 같은 코드로(`bff/model/Card`, `dto/CardResponse`)
+- 정할 것: 쿼리 수 확인(회원 1명이라 고정 개수)을 0001처럼 SQL 주석으로 셀지
+
+### 2.4 doc-sync
+
+- [ ] REFACTOR: 회원 `POLICY.md`(회원 화면 · 링크 열기) · `data-model.md`(링크 확인 쿼리), 시간표 `POLICY.md` · `data-model.md`(회원 시간표), 수강권 `POLICY.md`(날짜별 주기 · 회원 화면 카드), `overview.md`(회원 API 요청 흐름), prd의 구현과 어긋난 설명, `feature.yaml` · SUMMARY · 도메인 POLICY 진행 표 상태
+
+## Phase 2 끝난 뒤 확인
+
+- [ ] `./gradlew test` 전체 통과, `ModularityTests` · `ArchitectureTests` 통과, CI 통과
+- [ ] local에서 횟수권 · 월 정액 회원 각각 home을 curl로 열어 카드 · days(오픈 범위 개수 · 남은 자리 합 · period) · classes(started)를 강사 화면 데이터와 대조
