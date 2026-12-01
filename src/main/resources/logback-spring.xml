@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Spring Boot 기본 콘솔 로그 설정에서 메시지(%m)와 예외(%wEx) 변환기만 회원 화면 토큰(/m/{token})을 가리는 것으로 바꾼다.
+  로그 수준을 DEBUG · TRACE로 낮춰도, 요청 주소를 남기는 프레임워크 로그(DispatcherServlet, PageNotFound 등)에 토큰이 남지 않는다.
+  변환 규칙은 defaults.xml 뒤에 둬야 기본 규칙을 덮는다. 파일 로그(logging.file.*)는 쓰지 않아 콘솔만 붙인다
+-->
+<configuration>
+	<include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+	<conversionRule conversionWord="m" class="com.fitlink.common.config.MaskedMessageConverter"/>
+	<conversionRule conversionWord="msg" class="com.fitlink.common.config.MaskedMessageConverter"/>
+	<conversionRule conversionWord="message" class="com.fitlink.common.config.MaskedMessageConverter"/>
+	<conversionRule conversionWord="wEx" class="com.fitlink.common.config.MaskedThrowableConverter"/>
+	<include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+	<root level="INFO">
+		<appender-ref ref="CONSOLE"/>
+	</root>
+</configuration>
