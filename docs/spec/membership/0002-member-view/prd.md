@@ -209,9 +209,11 @@ SELECT c.id, c.occurs_on, c.starts_at, c.capacity - c.taken AS remaining
    AND c.starts_at >= $from AND c.starts_at < $to
  ORDER BY c.starts_at;
 
--- 날짜별 주기 후보 (entitlement, 트랜잭션 2). 날짜마다 고르는 것은 Java
-SELECT e.id, e.window_start, e.window_end, e.max_count, e.max_count - e.used_count AS remaining
+-- 날짜별 주기 후보 (entitlement, 트랜잭션 2). 날짜마다 고르는 것은 Java(카드 순서와 같은 Comparator)
+SELECT s.id, s.period_unit, s.count_per_period, s.starts_on, s.ends_on,
+       e.id AS period_id, e.window_start, e.window_end, e.max_count, e.max_count - e.used_count AS period_remaining
   FROM entitlement e
+  JOIN subscription s ON s.id = e.source_id
   JOIN member m ON m.id = e.member_id
  WHERE e.member_id = $memberId AND m.instructor_id = $instructorId
    AND e.kind = 'SUBSCRIPTION'
@@ -322,9 +324,11 @@ flowchart TD
 
 ```
 auth/security/
-  SecurityConfig                 /m/** 인증 없이 허용, CORS, 회원 API 응답 헤더
+  SecurityConfig                 /m/** 인증 없이 허용, CORS
+  MemberApi                      (새) 회원 API 경로 /m/**
+  MemberApiHeadersFilter         (새) 회원 API 응답 헤더. CorsFilter 앞
   SessionAuthenticationFilter    /m/** 에서 돌지 않음
-auth/config/                     CORS 허용 출처 설정값(기본값 없음)
+auth/config/AuthProperties       + CORS 허용 출처 설정값(기본값 없음)
 common/config/LinkTokenMask · MaskedMessageConverter · MaskedThrowableConverter
 resources/logback-spring.xml     로그 출력에서 /m/ 뒤를 가림
 membership/
@@ -333,14 +337,18 @@ membership/
   exception/MembershipErrorCode  (새 폴더) LINK_INVALID
   repository/MemberLinkRepository  + open(hash)
 schedule/
-  ScheduleFacade                 (새) 회원 시간표: 날짜 범위의 날짜별 요약 · 수업
-  ScheduleTimetableInfo          (새)
+  ScheduleFacade                 (새) timetable(instructorId, today, now, days)
+  ScheduleTimetableInfo          (새) 날짜별 요약 · 수업
+  model/Timetable                (새) 날짜별 요약 · started 계산
+  repository/SlotRepository      + findOpenBetween
 entitlement/
-  EntitlementFacade              + 오늘을 받는 cards, + 날짜별 주기
-  EntitlementDatePeriodInfo      (새)
+  EntitlementFacade              + cards(…, today), + datePeriods → Map<날짜, EntitlementCardInfo.Period>
+  service/CardReader             + datePeriods: 날짜마다 CardOrder의 맨 앞
+  repository/CardRepository      + findPeriods
 bff/
   controller/MemberHomeController  GET /m/{token}/home
   service/MemberHomeView         openLink 뒤 TransactionTemplate(읽기 전용 · REPEATABLE READ)
+  service/Cards                  (새) 카드 변환. 강사 회원 목록 · 상세와 같이 씀
   model/MemberHome
   dto/MemberHomeResponse
 ```

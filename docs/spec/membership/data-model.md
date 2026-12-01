@@ -38,30 +38,27 @@ erDiagram
 
 ## 주의할 쿼리
 
-### 회원 화면의 격리
+### 회원 화면의 링크 확인 · 기록
 
-토큰이 회원을 가리키고, 회원이 강사를 가리킨다.
+토큰이 회원을 가리키고, 회원이 강사를 가리킨다. 확인과 기록을 UPDATE 한 문장으로 한다(`MemberLinkRepository.open`).
 
 ```sql
--- 1. 토큰 검증
-SELECT m.id AS member_id, m.instructor_id
-  FROM member_link l
-  JOIN member m ON m.id = l.member_id
- WHERE l.token_hash = $hash AND l.revoked_at IS NULL;
-
--- 2. 그 강사의 슬롯만
-SELECT c.id, c.starts_at, c.capacity - c.taken AS remaining
-  FROM class_slot c
-  JOIN setting    s ON s.instructor_id = c.instructor_id
- WHERE c.instructor_id = $그_강사
-   AND c.canceled_at IS NULL
-   AND c.starts_at >= $today_start                                  -- 오늘 0시 (Asia/Seoul)
-   AND c.starts_at <  $today_start + make_interval(days => s.open_range_days);
+UPDATE member_link l
+   SET first_opened_at = COALESCE(l.first_opened_at, now()),
+       last_used_at    = now()
+  FROM member m
+ WHERE l.token_hash = $hash
+   AND l.revoked_at IS NULL
+   AND m.id = l.member_id
+RETURNING l.member_id, m.instructor_id;
 ```
 
-오픈 범위도 강사별 설정에서 읽는다. 범위는 날짜 단위 `[오늘, 오늘 + N일)`이다. `$today_start`는 `Asia/Seoul` 기준 오늘 0시를 `timestamptz`로 바꾼 값이다. 오늘 이미 시작한 수업도 목록에 나오고 회색으로 표시된다(PRD 2 AC 3.2.3).
+- 0행이면 404 `LINK_INVALID`다. 토큰 모양(22자 base64url)이 틀리면 SQL을 보내지 않고 같은 404다
+- 회원 화면의 읽기 트랜잭션(REPEATABLE READ)과 따로, READ COMMITTED 새 트랜잭션에서 커밋한다. REPEATABLE READ에서 같은 행을 동시에 UPDATE하면 직렬화 실패가 나기 때문이다. READ COMMITTED에서는 뒤 요청이 앞 요청의 커밋을 기다렸다가 다시 읽고 쓴다
+- 두 시각은 DB `now()`다. 날짜 경계 판정에 쓰지 않는 기록이다
+- 그 뒤 화면 데이터는 돌려받은 강사 id로만 읽는다. 수업은 [시간표 데이터 모델](../schedule/data-model.md)의 회원 시간표, 카드 · 주기는 [수강권 데이터 모델](../entitlement/data-model.md)이다
 
-`make_interval(days => N)`은 일 단위 간격이라, 서머타임이 없는 `Asia/Seoul`에서는 N일 뒤 0시와 같다.
+> 변경 이력: [0002](../membership/0002-member-view/prd.md) — 회원 화면의 링크 확인 · 기록
 
 ### 강사 회원 목록 · 미개봉 회원 수
 

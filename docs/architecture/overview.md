@@ -41,7 +41,7 @@ flowchart LR
 | entitlement | entitlement · subscription · entitlement_adjustment | membership · instructor(오픈 범위 늘림 이벤트 · 설정 읽기) |
 | booking | booking · waitlist | membership · schedule · entitlement |
 | analytics | event_log | membership · schedule |
-| bff | 없음 | 조립하는 도메인의 Facade(회원 목록 · 상세는 membership · entitlement). 아무 모듈도 bff를 부르지 않는다 |
+| bff | 없음 | 조립하는 도메인의 Facade(회원 목록 · 상세는 membership · entitlement, 회원 화면은 membership · instructor · entitlement · schedule). 아무 모듈도 bff를 부르지 않는다 |
 
 의존 방향은 [컨텍스트 맵](context-map.md)의 외래 키 방향과 같다(`auth` · `bff`는 테이블 관계가 아니라 쓰는 쪽에서 아래로 향한다). 순환을 만들지 않고, Spring Modulith 검증 테스트가 빌드마다 확인한다.
 
@@ -69,7 +69,7 @@ flowchart LR
 - SQL은 `repository`에만 두고, Repository는 `record`를 주고받는다([BE-ADR-0012](../decisions/0012-jdbc-client.md))
 - 모듈 사이 경계는 Spring Modulith 테스트(`ModularityTests`)가, 모듈 안 방향과 모듈 루트 이름 규칙은 ArchUnit 테스트(`ArchitectureTests`)가 빌드마다 확인한다([BE-ADR-0017](../decisions/0017-package-structure.md))
 
-여러 모듈이 같이 쓰고 도메인 규칙이 없는 코드(시계 설정, 에러 응답 모양과 공통 에러 처리)는 최상위 `common` 모듈에 둔다. `common`은 다른 모듈을 부르지 않는다.
+여러 모듈이 같이 쓰고 도메인 규칙이 없는 코드(시계 설정, 에러 응답 모양과 공통 에러 처리, 로그의 회원 링크 토큰 가리기)는 최상위 `common` 모듈에 둔다. `common`은 다른 모듈을 부르지 않는다.
 
 ### 에러 처리
 
@@ -116,9 +116,11 @@ flowchart LR
 ```mermaid
 flowchart LR
     req["요청<br/>SESSION 쿠키"] --> chain["Security 필터 체인<br/>auth.security.SecurityConfig"]
-    chain --> filter["세션 확인 필터<br/>auth.security.SessionAuthenticationFilter"]
+    chain --> mh["회원 API 헤더 필터<br/>/m/** 에 no-store · no-referrer · noindex"]
+    mh --> cors["CORS<br/>허용 출처 하나, 다른 출처 403<br/>사전 확인은 여기서 답함"]
+    cors --> filter["세션 확인 필터<br/>auth.security.SessionAuthenticationFilter"]
     filter -->|"유효: 만료 14일 연장<br/>쿠키 다시 발급"| ctx["SecurityContext<br/>강사 id"]
-    filter -->|"없음 · 만료 · 로그아웃"| anon["익명"]
+    filter -->|"없음 · 만료 · 로그아웃<br/>/m/** 는 세션을 읽지 않음"| anon["익명"]
     ctx --> csrf["X-CSRF 헤더 검사<br/>GET · HEAD · OPTIONS 제외"]
     anon -->|"인증 필요 경로"| e401["401 UNAUTHENTICATED"]
     anon -->|"열린 경로"| csrf
@@ -127,7 +129,10 @@ flowchart LR
 
 - Security 설정과 세션 확인 필터는 둘 다 `auth` 모듈의 `security`에 있다. 세션 확인 필터는 익명 인증 필터 앞에 끼운다([BE-ADR-0016](../decisions/0016-auth-module.md), [BE-ADR-0017](../decisions/0017-package-structure.md))
 - 도메인 모듈은 `auth`를 부르지 않는다. 필터가 SecurityContext에 남긴 강사 id를 Controller 인자로 받는다
-- 열린 경로는 `/actuator/health`, `GET /auth/kakao`, `GET /auth/kakao/callback`, `POST /auth/logout`뿐이다
+- 열린 경로는 `/actuator/health`, `GET /auth/kakao`, `GET /auth/kakao/callback`, `POST /auth/logout`과 회원 API `/m/**`뿐이다. 회원 API는 경로의 링크 토큰이 인증 수단이라 세션 확인 필터가 돌지 않는다(`auth.security.MemberApi`)
+- 회원 API 헤더 필터는 CORS보다 앞에서 요청을 넘기기 전에 헤더를 붙인다. 예외 응답과 CORS 거절에도 남는다
+- CORS 허용 출처는 `fitlink.auth.cors.allowed-origin` 하나다. 기본값이 없어 dev · 운영은 환경변수 `FITLINK_AUTH_CORS_ALLOWED_ORIGIN`이 있어야 앱이 뜨고, `application-local.yml`만 `http://localhost:5173`을 둔다. 허용 메서드는 GET · POST · PATCH, 헤더는 `Content-Type` · `X-CSRF`, credentials 허용이다. 허용 출처가 X-CSRF 헤더 방어의 조건이라 넓히지 않는다
+- 회원 API 주소의 링크 토큰은 `logback-spring.xml`이 메시지 · 예외 출력 단계에서 `/m/***`로 가린다(`common.config.LinkTokenMask`). 로그 수준과 상관없다. 파일 · 구조화 로그를 켜면 같은 변환기를 붙인다
 - 요청 주소 · 컨트롤러 인자 · 카카오로 보내는 form · 요청 원문을 찍는 Spring · Tomcat logger는 `application.yml`에서 INFO로 고정한다. 알려진 logger만 막는 목록이므로 운영에서 root나 프레임워크 패키지 전체를 DEBUG로 내리지 않고, `spring.mvc.log-request-details`를 켜지 않는다
 
 ## 기술 스택

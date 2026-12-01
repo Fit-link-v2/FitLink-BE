@@ -131,7 +131,7 @@ flowchart TB
     end
     subgraph entitlement["entitlement 모듈"]
         EF["EntitlementFacade<br/>cards(…, today) · datePeriods(…)"]
-        PI["EntitlementDatePeriodInfo (새)"]
+        PI["EntitlementCardInfo.Period (기존)<br/>날짜 → 주기 Map"]
         ER["repository<br/>주기 후보 조회"]
     end
     HV --> IF
@@ -183,9 +183,17 @@ flowchart TB
 
 ### 2.4 doc-sync
 
-- [ ] REFACTOR: 회원 `POLICY.md`(회원 화면 · 링크 열기) · `data-model.md`(링크 확인 쿼리), 시간표 `POLICY.md` · `data-model.md`(회원 시간표), 수강권 `POLICY.md`(날짜별 주기 · 회원 화면 카드), `overview.md`(회원 API 요청 흐름), prd의 구현과 어긋난 설명, `feature.yaml` · SUMMARY · 도메인 POLICY 진행 표 상태
+- [x] REFACTOR: 회원 `POLICY.md`(회원 화면 · 링크 열기) · `data-model.md`(링크 확인 쿼리), 시간표 `POLICY.md` · `data-model.md`(회원 시간표), 수강권 `POLICY.md`(날짜별 주기 · 회원 화면 카드), `overview.md`(회원 API 요청 흐름), prd의 구현과 어긋난 설명, `feature.yaml` · SUMMARY · 도메인 POLICY 진행 표 상태
+- 고친 것: 회원 `POLICY.md`(회원 화면 절) · `data-model.md`(설계 때의 쿼리를 링크 확인 · 기록 UPDATE로), 시간표 `POLICY.md`(회원 시간표 절) · `data-model.md`(회원 시간표 쿼리, `class_slot_time_uidx` 쓰는 곳), 수강권 `POLICY.md`(회원 화면 카드, 날짜별 주기 절) · `data-model.md`(오늘을 받는 카드, 날짜별 주기 쿼리), `overview.md`(bff가 조립하는 모듈, 인증 흐름 그림에 헤더 필터 · CORS, 열린 경로 `/m/**`, CORS 설정값, 로그 마스킹), prd 3.1 주기 후보 쿼리(`subscription` JOIN) · 3.3 모듈 트리(구현의 클래스 이름), plan 2.2 그림. 상태는 `feature.yaml` · SUMMARY · 도메인 POLICY 표 모두 in-progress. done은 Phase 2 끝난 뒤 확인(CI 포함)을 마치고 바꾼다
 
 ## Phase 2 끝난 뒤 확인
 
-- [ ] `./gradlew test` 전체 통과, `ModularityTests` · `ArchitectureTests` 통과, CI 통과
-- [ ] local에서 횟수권 · 월 정액 회원 각각 home을 curl로 열어 카드 · days(오픈 범위 개수 · 남은 자리 합 · period) · classes(started)를 강사 화면 데이터와 대조
+- [x] `./gradlew test` 전체 통과(559개), `ModularityTests` · `ArchitectureTests` 통과. 2-a ~ 2-c 코드 커밋마다 전체 테스트를 따로 돌려 모두 통과(541 · 549 · 549(refactor) · 559)
+- [ ] CI 통과 — CI(#62)가 main에 머지된 뒤 이 체인의 PR에서 돈다
+- [x] local에서 횟수권 · 월 정액 회원 각각 home을 열어 강사 화면 데이터 · DB와 대조 — 2026-12-01(화) 09:52. 점검용 강사 · 세션은 DB에 직접 넣고, 회원 · 반복 규칙(매일 07:00 정원 8, 20:00 정원 5) · 수강권 · 잔여 수정은 API로 만들었다. 예약 수(내일 20:00에 3명) · 휴강(모레 07:00) · 만료 횟수권은 DB에 직접 넣었다. 끝난 뒤 모두 지웠다
+  - 두 회원 모두 200, 세 헤더, `Set-Cookie` 없음, `member`는 이름만
+  - 카드 = 강사 상세 카드에서 EXPIRED를 뺀 것(횟수권 회원은 상세 2장 → 화면 1장)
+  - 날짜 칩 14개(오픈 범위 기본값), 첫 칸 오늘, 날마다 수업 수 · 남은 자리 합이 DB에서 계산한 값과 같음(오늘 07:00은 시작해 빠짐, 내일 20:00은 2, 모레 07:00 휴강은 빠짐)
+  - classes = 범위의 휴강 아닌 수업을 시각순으로, started는 지금과 비교한 값. 시작 전 수업은 강사 슬롯 목록의 휴강 아닌 수업과 같음
+  - 월 정액 회원: 날짜마다 period = 그 날짜를 덮는 주기 행, 1회 쓴 지금 주기는 remaining 1이고 카드 `currentPeriod`와 같음. 범위 안에서 끝나는 월 정액(12-08 종료)은 종료 뒤 6일이 null, 그 전은 모두 주기가 있음. 횟수권 회원은 모든 날짜 null
+  - 앱 로그 ERROR 0건, 두 토큰 문자열 0건
