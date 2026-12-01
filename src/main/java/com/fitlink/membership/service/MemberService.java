@@ -4,7 +4,9 @@ import com.fitlink.common.exception.CommonErrorCode;
 import com.fitlink.common.exception.FitlinkException;
 import com.fitlink.membership.config.MembershipProperties;
 import com.fitlink.membership.model.AddedMember;
+import com.fitlink.membership.exception.MembershipErrorCode;
 import com.fitlink.membership.model.IssuedLink;
+import com.fitlink.membership.model.LinkOwner;
 import com.fitlink.membership.model.LinkToken;
 import com.fitlink.membership.model.Member;
 import com.fitlink.membership.model.MemberChange;
@@ -13,6 +15,7 @@ import com.fitlink.membership.repository.MemberLinkRepository;
 import com.fitlink.membership.repository.MemberRepository;
 import java.util.List;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,6 +56,16 @@ public class MemberService {
 	@Transactional(propagation = Propagation.MANDATORY)
 	public MemberStatus lock(long instructorId, long memberId) {
 		return members.lock(instructorId, memberId).orElseThrow(MemberService::notFound);
+	}
+
+	// 회원 화면 링크를 확인하고 연 기록을 남긴다. 부르는 쪽에 트랜잭션이 있어도 따로 커밋한다.
+	// REPEATABLE READ 트랜잭션 안에서 기록하면, 같은 링크를 동시에 연 요청이 앞 요청의 기록을 기다린 뒤 직렬화 실패로 끝난다.
+	// READ COMMITTED에서는 잠금을 기다린 뒤 최신 행으로 조건을 다시 보고 기록한다
+	@Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+	public LinkOwner open(String token) {
+		return LinkToken.hashOf(token)
+			.flatMap(links::open)
+			.orElseThrow(() -> new FitlinkException(MembershipErrorCode.LINK_INVALID));
 	}
 
 	private IssuedLink issue(long memberId) {

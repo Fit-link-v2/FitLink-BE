@@ -1,5 +1,6 @@
 package com.fitlink.membership;
 
+import com.fitlink.membership.model.LinkOwner;
 import com.fitlink.membership.model.Member;
 import com.fitlink.membership.model.MemberStatus;
 import com.fitlink.membership.service.MemberService;
@@ -31,6 +32,13 @@ public class MembershipFacade {
 	// (트랜잭션이 없으면 예외). 잠금은 그 트랜잭션이 끝날 때 풀린다. 다른 강사의 회원과 없는 회원은 똑같이 NOT_FOUND 예외다
 	public boolean lockActive(long instructorId, long memberId) {
 		return members.lock(instructorId, memberId) == MemberStatus.ACTIVE;
+	}
+
+	// 회원 화면 링크(/m/{token})의 토큰으로 회원을 찾고 연 기록을 남긴다. 기록은 부르는 쪽의 트랜잭션과 따로 커밋된다.
+	// 링크가 없거나 끊겼거나 토큰 모양이 아니면 똑같이 LINK_INVALID 예외다. 수강 종료(ENDED) 회원의 링크도 열린다
+	public MembershipLinkInfo openLink(String token) {
+		LinkOwner owner = members.open(token);
+		return new MembershipLinkInfo(owner.memberId(), owner.instructorId());
 	}
 
 	// 수강 종료(ENDED) 회원은 링크를 열지 않았어도 미개봉 수에 넣지 않는다
