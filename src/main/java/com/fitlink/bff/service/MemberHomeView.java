@@ -1,10 +1,21 @@
 package com.fitlink.bff.service;
 
+import com.fitlink.bff.model.Card;
 import com.fitlink.bff.model.MemberHome;
+import com.fitlink.entitlement.EntitlementCardInfo;
+import com.fitlink.entitlement.EntitlementFacade;
+import com.fitlink.instructor.InstructorFacade;
 import com.fitlink.membership.MembershipFacade;
 import com.fitlink.membership.MembershipLinkInfo;
 import com.fitlink.membership.MembershipMemberInfo;
+import com.fitlink.schedule.ScheduleFacade;
+import com.fitlink.schedule.ScheduleTimetableInfo;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -16,13 +27,29 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class MemberHomeView {
 
+	private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+
 	private final MembershipFacade membership;
+
+	private final InstructorFacade instructors;
+
+	private final EntitlementFacade entitlement;
+
+	private final ScheduleFacade schedule;
+
+	private final Clock clock;
 
 	private final TransactionTemplate snapshot;
 
-	MemberHomeView(MembershipFacade membership, PlatformTransactionManager transactions) {
+	MemberHomeView(MembershipFacade membership, InstructorFacade instructors, EntitlementFacade entitlement,
+			ScheduleFacade schedule, Clock clock, PlatformTransactionManager transactions) {
 		this.membership = membership;
+		this.instructors = instructors;
+		this.entitlement = entitlement;
+		this.schedule = schedule;
+		this.clock = clock;
 		this.snapshot = new TransactionTemplate(transactions);
+		this.snapshot.setName(MemberHomeView.class.getName() + ".home");
 		this.snapshot.setReadOnly(true);
 		this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
 	}
@@ -30,12 +57,35 @@ public class MemberHomeView {
 	// 링크가 없거나 끊겼으면 membership이 LINK_INVALID 예외를 던진다
 	public MemberHome home(String token) {
 		MembershipLinkInfo link = membership.openLink(token);
-		return snapshot.execute(status -> read(link));
+		return snapshot.execute(status -> read(link.instructorId(), link.memberId()));
 	}
 
-	private MemberHome read(MembershipLinkInfo link) {
-		MembershipMemberInfo member = membership.member(link.instructorId(), link.memberId());
-		return new MemberHome(member.name(), List.of(), List.of(), List.of());
+	// 시계는 여기서 한 번만 읽는다. 자정 경계에서 카드 상태 · 날짜 칩 · 시작 여부 · 날짜별 주기의 날짜가 어긋나지 않게 하려는 것이다
+	private MemberHome read(long instructorId, long memberId) {
+		OffsetDateTime now = OffsetDateTime.now(clock).atZoneSameInstant(SEOUL).toOffsetDateTime();
+		LocalDate today = now.toLocalDate();
+		MembershipMemberInfo member = membership.member(instructorId, memberId);
+		int days = instructors.openRangeDays(instructorId);
+		List<Card> cards = entitlement.cards(instructorId, List.of(memberId), today)
+			.getOrDefault(memberId, List.of())
+			.stream()
+			.filter(card -> !Card.EXPIRED.equals(card.state()))
+			.map(Cards::card)
+			.toList();
+		Map<LocalDate, EntitlementCardInfo.Period> periods = entitlement.datePeriods(instructorId, memberId, today,
+				days);
+		ScheduleTimetableInfo timetable = schedule.timetable(instructorId, today, now, days);
+		return new MemberHome(member.name(), cards,
+				timetable.days()
+					.stream()
+					.map(day -> new MemberHome.Day(day.date(), day.openClassCount(), day.remaining(),
+							Cards.period(periods.get(day.date()))))
+					.toList(),
+				timetable.slots()
+					.stream()
+					.map(slot -> new MemberHome.Slot(slot.id(), slot.date(), slot.startsAt(), slot.remaining(),
+							slot.started()))
+					.toList());
 	}
 
 }

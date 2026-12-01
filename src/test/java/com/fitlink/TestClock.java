@@ -1,6 +1,7 @@
 package com.fitlink;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -13,14 +14,22 @@ public final class TestClock extends Clock {
 
 	private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
-	private volatile Instant now = DEFAULT;
+	private Instant now = DEFAULT;
 
-	public void set(String offsetDateTime) {
+	private Duration tick = Duration.ZERO;
+
+	public synchronized void set(String offsetDateTime) {
 		now = OffsetDateTime.parse(offsetDateTime).toInstant();
 	}
 
-	public void reset() {
+	// 읽을 때마다 tick만큼 앞으로 간다. 한 요청이 시계를 한 번만 읽는지 자정 직전에서 확인할 때 쓴다
+	public synchronized void tickOnEachRead(Duration tick) {
+		this.tick = tick;
+	}
+
+	public synchronized void reset() {
 		now = DEFAULT;
+		tick = Duration.ZERO;
 	}
 
 	@Override
@@ -53,8 +62,10 @@ public final class TestClock extends Clock {
 	}
 
 	@Override
-	public Instant instant() {
-		return now;
+	public synchronized Instant instant() {
+		Instant read = now;
+		now = now.plus(tick);
+		return read;
 	}
 
 }
