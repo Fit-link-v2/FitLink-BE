@@ -115,12 +115,13 @@ class MemberHomeApiTests extends IntegrationTest {
 			.containsExactly((int) endedsPass);
 	}
 
-	// 오픈 범위 14일(11-12 ~ 11-25). 오늘 10:00 수업은 시작했고 19:00 수업은 정원 8에 5명이 예약했다
+	// 오픈 범위 14일(11-12 ~ 11-25). 오늘 10:00 수업은 시작했고, 시작 전인 19:00 · 21:00 수업은 정원 8에 5명 · 2명이 예약했다
 	@Test
 	void 날짜_칩과_수업은_시간표를_그대로_준다() throws Exception {
 		long memberId = members.member(instructorId, "김OO", "ACTIVE");
 		long morning = slot("2026-11-12", "10:00", 0);
 		long evening = slot("2026-11-12", "19:00", 5);
+		long night = slot("2026-11-12", "21:00", 2);
 
 		String body = home(link(memberId));
 
@@ -130,14 +131,35 @@ class MemberHomeApiTests extends IntegrationTest {
 		assertThat(JsonPath.<Map<String, Object>>read(body, "$.days[0]"))
 			.containsOnlyKeys("date", "openClassCount", "remaining", "period")
 			.containsEntry("date", "2026-11-12")
-			.containsEntry("openClassCount", 1)
-			.containsEntry("remaining", 3)
+			.containsEntry("openClassCount", 2)
+			.containsEntry("remaining", 9)
 			.containsEntry("period", null);
 		assertThat(JsonPath.<List<Map<String, Object>>>read(body, "$.classes")).containsExactly(
 				Map.of("id", (int) morning, "date", "2026-11-12", "startsAt", "2026-11-12T10:00:00+09:00",
 						"remaining", 8, "started", true),
 				Map.of("id", (int) evening, "date", "2026-11-12", "startsAt", "2026-11-12T19:00:00+09:00",
-						"remaining", 3, "started", false));
+						"remaining", 3, "started", false),
+				Map.of("id", (int) night, "date", "2026-11-12", "startsAt", "2026-11-12T21:00:00+09:00",
+						"remaining", 6, "started", false));
+	}
+
+	// 오픈 범위 7일이면 날짜 칩 · 수업 · 날짜별 주기 모두 11-12 ~ 11-18이다
+	@Test
+	void 날짜_칩_수업_날짜별_주기는_강사의_오픈_범위_일수만큼이다() throws Exception {
+		jdbc.sql("UPDATE setting SET open_range_days = 7 WHERE instructor_id = :id").param("id", instructorId).update();
+		long memberId = members.member(instructorId, "김OO", "ACTIVE");
+		long id = given.subscription(memberId, "WEEK", 2, "2026-10-26", 4);
+		period(id, "2026-11-09", "2026-11-15", 1);
+		long second = period(id, "2026-11-16", "2026-11-22", 2);
+		long lastDay = slot("2026-11-18", "19:00", 0);
+		slot("2026-11-19", "19:00", 0);
+
+		String body = home(link(memberId));
+
+		assertThat(JsonPath.<List<String>>read(body, "$.days[*].date")).hasSize(7).endsWith("2026-11-18");
+		assertThat(JsonPath.<Integer>read(body, "$.days[6].openClassCount")).isEqualTo(1);
+		assertThat(JsonPath.<Integer>read(body, "$.days[6].period.entitlementId")).isEqualTo((int) second);
+		assertThat(JsonPath.<List<Integer>>read(body, "$.classes[*].id")).containsExactly((int) lastDay);
 	}
 
 	// 주당 2회, 10-26부터 4주(11-22까지). 11-09 주기에서 1회 썼다
