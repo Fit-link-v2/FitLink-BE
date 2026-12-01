@@ -151,6 +151,22 @@ class EntitlementFacadeTests extends IntegrationTest {
 		assertThat(cards.get(second)).extracting(EntitlementCardInfo::id).containsExactly(secondsPass);
 	}
 
+	// 회원 화면은 요청에서 오늘을 한 번 읽어 넘긴다. 시계(11-12)가 아니라 넘긴 날짜(11-20)로 상태와 지금 주기를 정한다.
+	// 시계 기준이면 횟수권은 NOT_STARTED, 월 정액의 지금 주기는 없다(11-12를 덮는 주기 행이 없다)
+	@Test
+	void 오늘을_넘기면_시계_대신_그_날짜로_상태와_지금_주기를_정한다() {
+		long ended = pass(memberId, "2026-11-13", "2026-11-18", 10, 0);
+		long id = given.subscription(memberId, "WEEK", 2, "2026-11-12", 4);
+		long next = period(id, "2026-11-19", "2026-11-25", 1);
+
+		Map<Long, List<EntitlementCardInfo>> cards = facade.cards(instructorId, List.of(memberId), d("2026-11-20"));
+
+		assertThat(cards.get(memberId)).containsExactly(
+				new Subscription(id, "WEEK", 2, d("2026-11-12"), d("2026-12-09"), "ACTIVE",
+						new Period(next, d("2026-11-19"), d("2026-11-25"), 2, 1)),
+				new Pass(ended, d("2026-11-13"), d("2026-11-18"), 10, 10, "EXPIRED"));
+	}
+
 	@Test
 	void 회원_id가_없으면_빈_결과다() {
 		pass(memberId, "2026-11-01", "2026-11-30", 10, 0);
