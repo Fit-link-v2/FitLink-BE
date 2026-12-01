@@ -165,15 +165,21 @@ flowchart TB
 
 ### 2.3 home 조립 (MemberHomeView)
 
-- [ ] RED: `[BE-0002 AC-10] 횟수권 ACTIVE 잔여 3 · 잔여 0 · NOT_STARTED · 어제 끝난 EXPIRED → entitlements 3장, 강사 상세 cards에서 EXPIRED를 뺀 것과 같음`, `월 정액 등록 종료일 오늘 → 있음, 어제 → 없음`, `지금 주기 잔여 0 → 있음`
-- [ ] RED: `[BE-0002 AC-11] 수강권 없음 · 만료만 → entitlements [], days · classes 정상`, `ENDED 회원 → 카드 그대로`
-- [ ] RED: `[BE-0002 AC-14] days[].period = 그날의 주기, 없으면 null`
-- [ ] RED: `[BE-0002 AC-9] 다른 회원(이름 · 메모 · 수강권)과 taken > 0 수업이 있어도 응답에 다른 회원의 이름 · 메모 · 회원 id · 수강권 id, 예약자 명단 필드가 없음`
-- [ ] RED: `[BE-0002 AC-8] 트랜잭션 2 안에서 이름 · 오픈 범위 · 카드 · 주기 · 수업 SQL이 차례로 돌고 사이에 트랜잭션을 새로 열지 않는다`(0001 4.7처럼 `org.springframework.jdbc` DEBUG 로그로 확인), `읽을 때마다 1ms 가는 Clock이 23:59:59.999에서 출발 → 카드 상태 · days[0] · started · period가 모두 첫 읽기의 날짜`(TestClock에 읽을 때마다 가는 모드를 더한다)
-- [ ] RED: `[BE-0002 AC-5 · AC-7] 오픈 범위 설정 행이 없는 강사의 회원 → 500, 세 헤더 있음, ERROR 로그에 토큰 없음`
-- [ ] GREEN: `MemberHomeView`가 트랜잭션 2에서 Clock을 한 번 읽어 Facade들에 넘기고, 만료 카드를 빼고, 날짜로 주기를 짝짓는다. bff `model` · `dto`로 옮긴다(Info는 service만, dto는 controller만)
-- [ ] REFACTOR: 카드 변환을 강사 회원 상세와 같은 코드로(`bff/model/Card`, `dto/CardResponse`)
-- 정할 것: 쿼리 수 확인(회원 1명이라 고정 개수)을 0001처럼 SQL 주석으로 셀지
+- [x] RED: `[BE-0002 AC-10] 횟수권 ACTIVE 잔여 3 · 잔여 0 · NOT_STARTED · 어제 끝난 EXPIRED → entitlements 3장, 강사 상세 cards에서 EXPIRED를 뺀 것과 같음`, `월 정액 등록 종료일 오늘 → 있음, 어제 → 없음`, `지금 주기 잔여 0 → 있음`
+- [x] RED: `[BE-0002 AC-11] 수강권 없음 · 만료만 → entitlements [], days · classes 정상`, `ENDED 회원 → 카드 그대로`
+- [x] RED: `[BE-0002 AC-14] days[].period = 그날의 주기, 없으면 null`
+- [x] RED: `[BE-0002 AC-9] 다른 회원(이름 · 메모 · 수강권)과 taken > 0 수업이 있어도 응답에 다른 회원의 이름 · 메모 · 회원 id · 수강권 id, 예약자 명단 필드가 없음`
+- [x] RED: `[BE-0002 AC-8] 트랜잭션 2 안에서 이름 · 오픈 범위 · 카드 · 주기 · 수업 SQL이 차례로 돌고 사이에 트랜잭션을 새로 열지 않는다`(0001 4.7처럼 `org.springframework.jdbc` DEBUG 로그로 확인), `읽을 때마다 1ms 가는 Clock이 23:59:59.999에서 출발 → 카드 상태 · days[0] · started · period가 모두 첫 읽기의 날짜`(TestClock에 읽을 때마다 가는 모드를 더한다)
+- [x] RED: `[BE-0002 AC-5 · AC-7] 오픈 범위 설정 행이 없는 강사의 회원 → 500, 세 헤더 있음, ERROR 로그에 토큰 없음`
+- [x] GREEN: `MemberHomeView`가 트랜잭션 2에서 Clock을 한 번 읽어 Facade들에 넘기고, 만료 카드를 빼고, 날짜로 주기를 짝짓는다. bff `model` · `dto`로 옮긴다(Info는 service만, dto는 controller만)
+- [x] REFACTOR: 카드 변환을 강사 회원 상세와 같은 코드로(`bff/model/Card`, `dto/CardResponse`)
+- 정한 것: 시계는 트랜잭션 2 안의 `read` 첫 줄에서 한 번 읽는다(링크 기록 커밋 뒤). 오늘 · 지금을 카드(`cards(…, today)`) · 날짜별 주기 · 시간표에 넘긴다. 오픈 범위 일수는 `InstructorFacade.openRangeDays`로 읽어 날짜별 주기와 시간표에 같이 넘긴다
+- 정한 것: `TransactionTemplate`에 이름(`…MemberHomeView.home`)을 붙여 트랜잭션 로그에서 찾을 수 있게 했다. `@Transactional` 메서드의 로그 이름과 같은 모양이다
+- 정한 것: 쿼리 수는 SQL 주석으로 세지 않는다. 회원 1명이라 이름 · 오픈 범위 · 카드 · 주기 · 수업이 한 번씩이고, 트랜잭션 테스트가 다섯 SQL이 한 트랜잭션 안에 있는지 본다
+- 정한 것: ENDED 회원도 카드를 그대로 준다(Q42 기본값). 설정 행이 없는 강사는 `IllegalStateException` → 500 INTERNAL_ERROR이고 링크 기록은 이미 커밋돼 있다
+- REFACTOR: 카드 변환(`EntitlementCardInfo` → `bff/model/Card`)을 `bff/service/Cards`로 옮겨 강사 회원 목록 · 상세와 회원 화면이 같이 쓴다. 이 커밋만으로 전체 549개 통과
+- 테스트: `MemberHomeApiTests` 10개(카드 = 강사 상세에서 만료 뺀 것, 월 정액 종료일 오늘 · 어제, 수강권 없음 · 만료만 · ENDED, 날짜 칩 · 수업, 날짜별 주기, 횟수권만이면 주기 null, 다른 회원 정보 · 예약자 명단 없음, 시계 한 번, 한 트랜잭션, 500의 헤더 · 로그). `TestClock`에 읽을 때마다 가는 모드(`tickOnEachRead`)를 더했다. 구현 전에는 9개가 실패했다(다른 회원 정보 검사는 빈 응답이라 통과). 전체 559개 통과
+- 변이 11건(만료 카드 빼기 제거, 카드 · 주기 · 시간표 오늘 · 시간표 지금이 시계를 다시 읽음, 날짜에 주기 짝짓기 제거, 읽기 트랜잭션 제거, READ COMMITTED, 읽기 전용 끔, 오픈 범위 고정 14, 만료 대신 시작 전 빼기)을 모두 잡았다. 시계를 다시 읽는 변이 4개는 23:59:59.999에서 출발해 읽을 때마다 1ms 가는 시계로 잡았다
 
 ### 2.4 doc-sync
 

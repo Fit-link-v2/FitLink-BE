@@ -1,6 +1,5 @@
 package com.fitlink.bff.service;
 
-import com.fitlink.bff.model.Card;
 import com.fitlink.bff.model.InstructorMember;
 import com.fitlink.entitlement.EntitlementCardInfo;
 import com.fitlink.entitlement.EntitlementFacade;
@@ -42,22 +41,7 @@ public class InstructorMemberView {
 
 	private static InstructorMember member(MembershipMemberInfo info, List<EntitlementCardInfo> cards) {
 		return new InstructorMember(info.id(), info.name(), info.memo(), info.status(), info.linkOpened(),
-				info.unopened(), cards.stream().map(InstructorMemberView::card).toList());
-	}
-
-	private static Card card(EntitlementCardInfo info) {
-		return switch (info) {
-			case EntitlementCardInfo.Pass pass -> new Card.Pass(pass.id(), pass.startsOn(), pass.endsOn(),
-					pass.maxCount(), pass.remaining(), pass.state());
-			case EntitlementCardInfo.Subscription subscription -> new Card.Subscription(subscription.id(),
-					subscription.per(), subscription.count(), subscription.startsOn(), subscription.endsOn(),
-					subscription.state(), period(subscription.currentPeriod()));
-		};
-	}
-
-	private static Card.Period period(EntitlementCardInfo.Period period) {
-		return (period == null) ? null : new Card.Period(period.entitlementId(), period.startsOn(), period.endsOn(),
-				period.maxCount(), period.remaining());
+				info.unopened(), cards.stream().map(Cards::card).toList());
 	}
 
 }
