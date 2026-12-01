@@ -152,11 +152,16 @@ flowchart TB
 
 ### 2.2 오늘을 받는 카드 · 날짜별 주기 (EntitlementFacade)
 
-- [ ] RED: `[BE-0002 AC-14] 주당 2회 · 주기 1 사용 1회 → 주기 1 날짜 remaining 1, 주기 2 날짜 remaining 2, 등록 종료일 뒤 날짜 없음`, `횟수권만 → 없음`, `같은 날짜에 주기 둘(잔여 0 · 끝 이른, 잔여 1 · 끝 늦음) → 잔여 1인 주기`, `다른 강사의 회원 → 없음`
-- [ ] RED: `[BE-0002 AC-10] cards(…, today)가 Clock이 아닌 넘긴 today로 상태 · 지금 주기를 계산한다`
-- [ ] GREEN: `EntitlementFacade.cards(instructorId, memberIds, today)`(기존 `CardReader` 오버로드를 연다), `EntitlementFacade.datePeriods(instructorId, memberId, today, days)` → 날짜별 `EntitlementDatePeriodInfo`. 후보는 prd 3.1의 주기 후보 쿼리, 날짜마다 고르기는 카드 순서와 같은 기준(잔여 1 이상 먼저, 끝 날짜 이른 순, 같으면 id 순)
-- [ ] REFACTOR: 고르기 기준을 `CardOrder`와 한 곳에서 정의할 수 있는지 본다
-- 정할 것: 날짜별 결과 모양(날짜 → 주기 Map 또는 목록)
+- [x] RED: `[BE-0002 AC-14] 주당 2회 · 주기 1 사용 1회 → 주기 1 날짜 remaining 1, 주기 2 날짜 remaining 2, 등록 종료일 뒤 날짜 없음`, `횟수권만 → 없음`, `같은 날짜에 주기 둘(잔여 0 · 끝 이른, 잔여 1 · 끝 늦음) → 잔여 1인 주기`, `다른 강사의 회원 → 없음`
+- [x] RED: `[BE-0002 AC-10] cards(…, today)가 Clock이 아닌 넘긴 today로 상태 · 지금 주기를 계산한다`
+- [x] GREEN: `EntitlementFacade.cards(instructorId, memberIds, today)`(기존 `CardReader` 오버로드를 연다), `EntitlementFacade.datePeriods(instructorId, memberId, today, days)` → 날짜별 `EntitlementDatePeriodInfo`. 후보는 prd 3.1의 주기 후보 쿼리, 날짜마다 고르기는 카드 순서와 같은 기준(잔여 1 이상 먼저, 끝 날짜 이른 순, 같으면 id 순)
+- [x] REFACTOR: 고르기 기준을 `CardOrder`와 한 곳에서 정의할 수 있는지 본다
+- 정한 것: 날짜별 결과는 `Map<LocalDate, EntitlementCardInfo.Period>`이고 덮는 주기가 없는 날짜는 키가 없다. 주기 모양이 카드의 `currentPeriod`와 같아 새 Info(`EntitlementDatePeriodInfo`)를 만들지 않았다
+- 정한 것(REFACTOR): 날짜마다 고르는 기준을 따로 쓰지 않고 `CardOrder.NEXT_TO_DEDUCT`를 그대로 쓴다. 주기 후보 하나를 그 등록의 카드 한 장(`currentPeriod` = 그 주기)으로 읽고, 날짜마다 그 날짜를 오늘로 본 상태(`SubscriptionCard.asOf`)로 줄 세워 맨 앞을 고른다. 그래서 같은 끝 날짜면 주기 행 id가 아니라 등록 id 순이다(카드 순서와 같다)
+- 정한 것: 후보 쿼리는 prd 3.1의 주기 후보 쿼리에 `subscription`을 붙여 카드 칸을 함께 읽는다(`CardRepository.findPeriods`). 범위 조건(`window_start < 끝`, `window_end >= 오늘`)은 읽는 행을 줄이는 조건이라 빼도 결과가 같다. 변이에서 뺐다
+- 테스트: `EntitlementDatePeriodsTests` 7개(날짜별 주기 · 잔여와 등록 종료 뒤, 횟수권만, 잔여 있는 것끼리 끝 날짜, 잔여 0은 뒤, 오늘 기준 시작 전인 등록도 그날은 ACTIVE, 같으면 등록 id, 다른 회원 · 다른 강사), `EntitlementFacadeTests` +1(넘긴 오늘로 상태 · 지금 주기). 구현 전에는 메서드가 없어 컴파일되지 않았다. 전체 549개 통과
+- 테스트에서 알게 된 것: 주 단위 월 정액은 주기 수가 4의 배수여야 하고(`subscription_four_week_multiple`), 횟수권과 월 정액 주기는 기간이 겹칠 수 없다(`entitlement_kind_no_overlap`). 테스트 데이터를 이 제약에 맞췄다
+- 변이 11건(Facade가 넘긴 오늘을 버림, 주기 시작일 · 끝 날짜 당일 제외, 날짜마다 상태 다시 정하기 제거, `asOf`가 상태 유지, 맨 앞 대신 맨 뒤, 덮는지 거르기 제거, 날짜 하나 적게, 회원 조건 · 강사 조건 제거, 잔여를 최대 횟수로)을 모두 잡았다
 
 ### 2.3 home 조립 (MemberHomeView)
 
