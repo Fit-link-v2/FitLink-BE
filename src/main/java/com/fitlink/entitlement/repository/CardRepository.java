@@ -57,6 +57,28 @@ public class CardRepository {
 			.list();
 	}
 
+	// 이 회원의 월 정액 주기 중 [from, to)의 날짜를 하나라도 덮는 것. 주기 하나가 그 등록의 카드 한 장이고 currentPeriod가 그
+	// 주기다. 등록 하나의 주기끼리는 겹치지 않지만 등록이 여럿이면 같은 날짜를 덮는 주기가 여럿일 수 있다.
+	// 상태는 from 기준이라, 날짜마다 고를 때는 그 날짜로 다시 정한다
+	public List<SubscriptionCard> findPeriods(long instructorId, long memberId, LocalDate from, LocalDate to) {
+		return jdbc.sql("""
+				SELECT s.id, s.period_unit, s.count_per_period, s.starts_on, s.ends_on,
+				       e.id AS period_id, e.window_start AS period_start, e.window_end AS period_end,
+				       e.max_count AS period_max, e.max_count - e.used_count AS period_remaining
+				  FROM entitlement e
+				  JOIN subscription s ON s.id = e.source_id
+				  JOIN member m ON m.id = e.member_id
+				 WHERE e.member_id = :memberId AND m.instructor_id = :instructorId AND e.kind = 'SUBSCRIPTION'
+				   AND e.window_start < :to AND e.window_end >= :from
+				""")
+			.param("memberId", memberId)
+			.param("instructorId", instructorId)
+			.param("from", from)
+			.param("to", to)
+			.query((rs, row) -> subscription(rs, from))
+			.list();
+	}
+
 	private static PassCard pass(ResultSet rs, LocalDate today) throws SQLException {
 		LocalDate startsOn = rs.getObject("starts_on", LocalDate.class);
 		LocalDate endsOn = rs.getObject("ends_on", LocalDate.class);
