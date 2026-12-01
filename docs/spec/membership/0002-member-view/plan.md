@@ -15,9 +15,11 @@ PR 하나는 변경 500줄 안팎이다. 앞 PR 위에 쌓는다(stacked).
 
 | PR | 단위 | 모듈 |
 |---|---|---|
-| docs | prd · ac · plan | 문서 |
-| 1-a | 1.1 경로 허용 · 응답 모양 · 링크 확인 · 기록 | auth · membership · bff |
-| 1-b | 1.2 응답 헤더 · 1.3 CORS · 1.4 로그 | auth |
+| docs-1 | prd(prd 단계) | 문서 |
+| docs-2 | ac · plan(ac · plan 단계) | 문서 |
+| 1-a | 1.1 링크 확인 · 기록(`MembershipFacade.openLink`) | membership |
+| 1-b | 1.1 경로 허용 · 세션 필터 건너뜀 · home 응답 모양 | auth · bff |
+| 1-c | 1.2 응답 헤더 · 1.3 CORS · 1.4 로그 | auth · common |
 | 2-a | 2.1 회원 시간표 | schedule |
 | 2-b | 2.2 오늘을 받는 카드 · 날짜별 주기 | entitlement |
 | 2-c | 2.3 home 조립 · 2.4 doc-sync | bff · 문서 |
@@ -59,14 +61,18 @@ flowchart TB
 
 ### 1.1 경로 허용 · 응답 모양 · 링크 확인 · 기록
 
-- [ ] RED: `[BE-0002 AC-1] 살아 있는 토큰 → 200 { member: { name }, entitlements: [], days: [], classes: [] }`, `memo · status 필드 없음`, `ENDED 회원도 200`
-- [ ] RED: `[BE-0002 AC-2] 재발급 전 토큰 · 없는 22자 토큰 · 21자 · 23자 · + · = → 404 LINK_INVALID, 본문 같음`, `요청 전후 member_link 행이 같다`
-- [ ] RED: `[BE-0002 AC-3] 처음 열면 first_opened_at · last_used_at 채움, 다시 열면 first_opened_at 그대로 · last_used_at 이상`, `링크 행을 잠근 동안 6번 보내 모두 잠금 대기 → 놓으면 모두 200`, `연 뒤 강사 목록 linkOpened true · unopenedCount 1 감소`
-- [ ] RED: `[BE-0002 AC-4] 쿠키 없이 · 강사 세션 쿠키를 붙여 → Set-Cookie 없음, 세션 expires_at 그대로, 본문 같음`, `404에도 Set-Cookie 없음`
-- [ ] GREEN: `SecurityConfig`에 `/m/**` 허용, `SessionAuthenticationFilter`가 `/m/**`를 건너뜀. `MembershipFacade.openLink(token)`: 22자 base64url이 아니면 DB 없이 LINK_INVALID, 맞으면 `LinkToken`의 SHA-256으로 prd 3.1의 UPDATE … RETURNING(READ COMMITTED 트랜잭션). 0행이면 LINK_INVALID. `MemberHomeView`가 openLink 뒤 읽기 전용 REPEATABLE READ 트랜잭션에서 `MembershipFacade.member`로 이름을 읽는다
-- [ ] REFACTOR: 토큰 해시 계산을 발급 · 확인이 같은 곳(`LinkToken`)에서 하게
+- [x] RED: `[BE-0002 AC-1] 살아 있는 토큰 → 200 { member: { name }, entitlements: [], days: [], classes: [] }`, `memo · status 필드 없음`, `ENDED 회원도 200`
+- [x] RED: `[BE-0002 AC-2] 재발급 전 토큰 · 없는 22자 토큰 · 21자 · 23자 · + · = → 404 LINK_INVALID, 본문 같음`, `요청 전후 member_link 행이 같다`
+- [x] RED: `[BE-0002 AC-3] 처음 열면 first_opened_at · last_used_at 채움, 다시 열면 first_opened_at 그대로 · last_used_at 이상`, `링크 행을 잠근 동안 6번 보내 모두 잠금 대기 → 놓으면 모두 200`, `연 뒤 강사 목록 linkOpened true · unopenedCount 1 감소`
+- [x] RED: `[BE-0002 AC-4] 쿠키 없이 · 강사 세션 쿠키를 붙여 → Set-Cookie 없음, 세션 expires_at 그대로, 본문 같음`, `404에도 Set-Cookie 없음`
+- [x] GREEN: `SecurityConfig`에 `/m/**` 허용, `SessionAuthenticationFilter`가 `/m/**`를 건너뜀. `MembershipFacade.openLink(token)`: 22자 base64url이 아니면 DB 없이 LINK_INVALID, 맞으면 `LinkToken`의 SHA-256으로 prd 3.1의 UPDATE … RETURNING(READ COMMITTED 트랜잭션). 0행이면 LINK_INVALID. `MemberHomeView`가 openLink 뒤 읽기 전용 REPEATABLE READ 트랜잭션에서 `MembershipFacade.member`로 이름을 읽는다
+- [x] REFACTOR: 토큰 해시 계산을 발급 · 확인이 같은 곳(`LinkToken`)에서 하게
 - 정한 것: 트랜잭션 1은 `MemberService.open`의 `REQUIRES_NEW` · READ COMMITTED(부르는 쪽이 읽기 전용 트랜잭션을 열고 있어도 따로 커밋), 트랜잭션 2는 `MemberHomeView`의 `TransactionTemplate`(읽기 전용 · REPEATABLE READ). `MemberHomeView` 메서드 자체는 트랜잭션을 열지 않는다
 - 정한 것: 동시 열기 테스트는 0001 동시 재발급 테스트와 같은 구성이다. 다른 트랜잭션이 링크 행을 `FOR UPDATE`로 잡은 동안 요청을 보내 `pg_stat_activity`의 잠금 대기 수를 확인한 뒤 놓는다
+- 정한 것: 토큰 모양 검사(`[A-Za-z0-9_-]{22}`)와 해시는 발급과 같은 `LinkToken`(`hashOf`)에 두었다. 모양이 다르면 DB를 거치지 않는다. 확인 · 기록은 `MemberLinkRepository.open`의 UPDATE … RETURNING 한 문장이고, 결과는 `model/LinkOwner` → 루트 `MembershipLinkInfo`로 옮긴다. 에러 코드는 새 `membership/exception/MembershipErrorCode.LINK_INVALID`(404)다
+- 정한 것: 회원 API 경로는 `auth/security/MemberApi.PATHS`(`/m/**`) 한 곳에 두고 허용 규칙과 세션 필터 `shouldNotFilter`가 같이 쓴다. home 응답은 Phase 1부터 네 칸(`member` · `entitlements` · `days` · `classes`)이고 뒤의 셋은 빈 목록이다. 날짜 칩 `period`는 카드 `currentPeriod`와 같은 `CardResponse.Period`를 쓴다
+- 테스트: `MemberHomeLinkApiTests` 10개, `MembershipFacadeTests` +1(읽기 전용 트랜잭션 안에서 불러도 기록이 따로 커밋), `LinkTokenTests` +1. 전체 500개 통과. 구현 전 `MemberHomeLinkApiTests` 10개가 모두 실패했다(`/m/**`가 401). 1-a 커밋만으로도 전체 490개 통과
+- 변이 11건을 모두 잡았다. 기록 트랜잭션을 REPEATABLE READ로, 기록을 읽기 트랜잭션 안으로 옮기는 변이는 동시 열기 테스트가 잡는다. 처음에 살아남은 2건(`REQUIRES_NEW` 제거, 토큰 모양 검사 제거)은 지금 부르는 경로에서 결과가 같아, Facade 테스트와 `LinkToken` 단위 테스트를 더해 잡았다
 
 ### 1.2 회원 API 응답 헤더
 
