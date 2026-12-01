@@ -4,3 +4,9 @@ spring:
     url: jdbc:postgresql://localhost:5433/fitlink
     username: fitlink
     password: fitlink
+
+fitlink:
+  auth:
+    cors:
+      # Vite 개발 서버(회원 · 강사 화면). 기본 application.yml에는 두지 않는다(운영 허용 목록에 남지 않게)
+      allowed-origin: http://localhost:5173

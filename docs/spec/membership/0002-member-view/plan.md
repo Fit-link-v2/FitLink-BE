@@ -19,7 +19,8 @@ PR 하나는 변경 500줄 안팎이다. 앞 PR 위에 쌓는다(stacked).
 | docs-2 | ac · plan(ac · plan 단계) | 문서 |
 | 1-a | 1.1 링크 확인 · 기록(`MembershipFacade.openLink`) | membership |
 | 1-b | 1.1 경로 허용 · 세션 필터 건너뜀 · home 응답 모양 | auth · bff |
-| 1-c | 1.2 응답 헤더 · 1.3 CORS · 1.4 로그 | auth · common |
+| 1-c | 1.2 응답 헤더 · 1.3 CORS | auth |
+| 1-d | 1.4 로그 | common |
 | 2-a | 2.1 회원 시간표 | schedule |
 | 2-b | 2.2 오늘을 받는 카드 · 날짜별 주기 | entitlement |
 | 2-c | 2.3 home 조립 · 2.4 doc-sync | bff · 문서 |
@@ -76,17 +77,23 @@ flowchart TB
 
 ### 1.2 회원 API 응답 헤더
 
-- [ ] RED: `[BE-0002 AC-5] 200 · 404 LINK_INVALID · POST 405 · 없는 하위 경로 404 · 다른 출처 403 → Cache-Control 정확히 no-store, Referrer-Policy no-referrer, X-Robots-Tag noindex, nofollow, Pragma · Expires 없음`(500은 2.3)
-- [ ] GREEN: Security 체인의 CORS 필터 앞에 회원 API 헤더 필터. 요청을 넘기기 전에 세 헤더를 붙인다
-- [ ] REFACTOR: 없음 예상
+- [x] RED: `[BE-0002 AC-5] 200 · 404 LINK_INVALID · POST 405 · 없는 하위 경로 404 · 다른 출처 403 → Cache-Control 정확히 no-store, Referrer-Policy no-referrer, X-Robots-Tag noindex, nofollow, Pragma · Expires 없음`(500은 2.3)
+- [x] GREEN: Security 체인의 CORS 필터 앞에 회원 API 헤더 필터. 요청을 넘기기 전에 세 헤더를 붙인다
+- [x] REFACTOR: 없음 예상
+- 정한 것: `auth/security/MemberApiHeadersFilter`(빈이 아닌 객체, `CsrfHeaderFilter`와 같다)를 Security 체인의 `CorsFilter` 앞에 둔다. 요청을 넘기기 전에 세 헤더를 붙여 예외 응답과 CORS 거절(403)에도 남는다. Security 기본 `Cache-Control` 작성기는 `Cache-Control`이 이미 있으면 `Pragma` · `Expires`까지 쓰지 않는다
+- 정한 것: 500 응답의 헤더는 Phase 2(2.3)에서 오픈 범위 설정 행이 없는 강사로 확인한다. Phase 1의 home은 500을 만들 경로가 없다
+- 테스트: `MemberApiHeadersTests` 5개(200 · 404 LINK_INVALID · POST 405 · 없는 하위 경로 404 · 다른 출처 403, 강사 API에는 붙지 않음)
 
 ### 1.3 CORS
 
-- [ ] RED: `[BE-0002 AC-6] 허용 출처의 home → Allow-Origin 그 출처 · Allow-Credentials true, 404에도`, `다른 출처 → 403, Allow-Origin 없음`, `허용 출처 OPTIONS /instructor/members (쿠키 없음) → 200, 메서드 GET · POST · PATCH, 헤더 content-type · x-csrf, * 없음`, `로그인 강사 GET /instructor/members → Allow-Origin`
-- [ ] RED: `[BE-0002 AC-6] 허용 출처 설정이 없음 · 빈 값 · * · 둘 이상 · 경로 붙음 → 앱이 뜨지 않음`, `기본 application.yml에 값이 없고 local 프로필에만 있다`
-- [ ] GREEN: `SecurityConfig`에 `http.cors(...)`. 허용 출처는 `AuthProperties`의 설정값 하나(기본값 없음, `application-local.yml`에 `http://localhost:5173`, 테스트는 `IntegrationTest` 속성, Q41)
-- [ ] REFACTOR: 설정 record 정리
-- 정할 것: 설정 키 이름(`fitlink.auth.cors.allowed-origin` 예정), `Access-Control-Max-Age` 값
+- [x] RED: `[BE-0002 AC-6] 허용 출처의 home → Allow-Origin 그 출처 · Allow-Credentials true, 404에도`, `다른 출처 → 403, Allow-Origin 없음`, `허용 출처 OPTIONS /instructor/members (쿠키 없음) → 200, 메서드 GET · POST · PATCH, 헤더 content-type · x-csrf, * 없음`, `로그인 강사 GET /instructor/members → Allow-Origin`
+- [x] RED: `[BE-0002 AC-6] 허용 출처 설정이 없음 · 빈 값 · * · 둘 이상 · 경로 붙음 → 앱이 뜨지 않음`, `기본 application.yml에 값이 없고 local 프로필에만 있다`
+- [x] GREEN: `SecurityConfig`에 `http.cors(...)`. 허용 출처는 `AuthProperties`의 설정값 하나(기본값 없음, `application-local.yml`에 `http://localhost:5173`, 테스트는 `IntegrationTest` 속성, Q41)
+- [x] REFACTOR: 설정 record 정리
+- 정한 것: 설정 키는 `fitlink.auth.cors.allowed-origin`(`AuthProperties.Cors`)이다. 기본값 없이 `application-local.yml`에만 `http://localhost:5173`, 테스트는 `IntegrationTest` 속성의 `https://app.fitlink.test`다. 값은 `스킴://호스트[:포트]` 하나여야 하고(`*` · 쉼표 · 경로 거절) 아니면 앱이 뜨지 않는다. `Access-Control-Max-Age`는 1시간
+- 정한 것: 다른 출처의 요청은 Spring CORS 처리기가 403(본문 `Invalid CORS request`)으로 거절한다. 우리 에러 모양이 아니지만 브라우저가 보는 것은 CORS 실패뿐이라 그대로 둔다
+- 테스트: `CorsTests` 6개, `AuthPropertiesTests` +12(기본 설정에 값 없음, local 값, 거절 8 · 허용 2). `KakaoRestClientTests`는 설정 record 인자만 더했다. 설정 커밋만으로 전체 512개, 헤더 · CORS 커밋까지 523개 통과
+- 변이 10건(헤더 필터 제거 · CORS 뒤로 · 경로 조건 반대 · Cache-Control 값 제거, CORS 제거 · credentials 끔 · DELETE 추가 · 헤더 `*`, 출처 패턴 느슨하게 · local 값 변경)을 모두 잡았다. 구현 전에는 새 테스트가 컴파일되지 않았고(설정 record 없음), 설정만 넣은 상태에서 헤더 4개 · CORS 6개가 실패했다
 
 ### 1.4 로그에 토큰 없음
 
